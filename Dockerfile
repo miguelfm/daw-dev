@@ -1,5 +1,6 @@
 # Imaxe de desenvolvemento PHP para DAW Dev
-# Inclúe: Apache + mod_php, Xdebug, Composer, cliente MariaDB/MySQL, git e ferramentas básicas de shell.
+# Inclúe: Apache + mod_php, Xdebug, Composer, Node.js/npm (Vite/Laravel),
+# clientes MariaDB/SQLite, Hurl, git e ferramentas básicas de shell.
 ARG PHP_VERSION=8.6
 FROM php:${PHP_VERSION}-apache
 
@@ -21,29 +22,50 @@ RUN a2enconf daw-dev && a2enmod rewrite headers \
 # compilación nun só paso (imaxe máis pequena e build máis rápido que pecl).
 COPY --from=mlocati/php-extension-installer:2.13.4 /usr/bin/install-php-extensions /usr/local/bin/
 
-# Ferramentas de shell e cliente de MariaDB (tamén responde ao comando `mysql`).
+# Node.js 26 + npm (mesma versión fixada ca docker/angular/Dockerfile, para Vite/Tailwind en Laravel)
+COPY --from=node:26.13.1-bookworm /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:26.13.1-bookworm /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
+# Ferramentas de shell, clientes MariaDB (`mysql`) e SQLite, e Hurl (probas HTTP/API)
 # Editores: nano, vi (vim-tiny) e vis (estilo vim, ~1,5 MB; lua-lpeg é
 # necesario para o resaltado de sintaxe).
-RUN apt-get update && apt-get install -y --no-install-recommends \
+ARG HURL_VERSION=8.1.0
+ARG HURL_SHA256_AMD64=c56222c8923d3940533ac3d7085f66cb6fa6c05639f33aaeef8d857ab70622f9
+ARG HURL_SHA256_ARM64=74dce80fd6d9d6a8f70ec4af963c811184d35232798e1fe263897ecc4cf061dc
+RUN set -eu; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+        amd64) hurl_sha="$HURL_SHA256_AMD64" ;; \
+        arm64) hurl_sha="$HURL_SHA256_ARM64" ;; \
+        *) echo "Arquitectura non soportada para hurl: $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://github.com/Orange-OpenSource/hurl/releases/download/${HURL_VERSION}/hurl_${HURL_VERSION}_${arch}.deb" -o /tmp/hurl.deb; \
+    echo "${hurl_sha}  /tmp/hurl.deb" | sha256sum -c -; \
+    apt-get update && apt-get install -y --no-install-recommends \
         bash-completion \
         git \
         less \
         mariadb-client \
         nano \
+        sqlite3 \
         sudo \
         unzip \
         vim-tiny \
         vis \
         lua-lpeg \
-    && rm -rf /var/lib/apt/lists/*
+        /tmp/hurl.deb \
+    && rm -rf /tmp/hurl.deb /var/lib/apt/lists/*
 
-# Extensións de PHP habituais no módulo + Xdebug + Composer
+# Extensións de PHP habituais no módulo (incluído Laravel) + Xdebug + Composer
 # Xdebug 3.6.0alpha1 publica o código en GitHub.
 # mbstring (mb_strlen() e as demais funcións mb_) viña compilada na
 # imaxe oficial de PHP 8.5, pero a de PHP 8.6 xa non a trae.
 RUN install-php-extensions \
         bcmath \
         mbstring \
+        pcntl \
         pdo_mysql \
         mysqli \
         intl \

@@ -9,7 +9,7 @@ servidores nin bases de datos no equipo.
 
 | Servizo    | Que é                                                  | URL / acceso                     |
 |------------|--------------------------------------------------------|----------------------------------|
-| `backend`  | PHP 8.6 + Apache, Xdebug 3.6.0alpha1, Composer, cliente MariaDB, git | <http://localhost> |
+| `backend`  | PHP 8.6 + Apache, Xdebug 3.6.0alpha1, Composer, Node.js 26/npm, cliente MariaDB/SQLite, Hurl, git | <http://localhost> (`:8000` Laravel · `:5173` Vite) |
 | `db`       | MariaDB 12.3 (LTS)                                     | `db:3306` (dende PHP) · `localhost:3306` (dende o equipo) |
 | `db-admin` | phpMyAdmin 5.2.3: xestión web da base de datos         | <http://localhost:8081>          |
 

@@ -552,6 +552,12 @@ def test_compose_and_dockerfile():
     check('Dockerfile pins mlocati/php-extension-installer instead of :latest',
           'mlocati/php-extension-installer:latest' not in dockerfile
           and 'mlocati/php-extension-installer:2.' in dockerfile)
+    check('Dockerfile includes Node.js 26, pcntl, sqlite3 and SHA256-verified Hurl for Laravel/API units',
+          'COPY --from=node:26.13.1-bookworm' in dockerfile
+          and 'pcntl' in dockerfile
+          and 'sqlite3' in dockerfile
+          and 'ARG HURL_VERSION=8.1.0' in dockerfile
+          and 'sha256sum -c -' in dockerfile)
     angular_df = (repo / 'docker/angular/Dockerfile').read_text(encoding='utf-8')
     check('docker/angular/Dockerfile pins exact Node and Angular CLI versions',
           'FROM node:26.13.1-bookworm' in angular_df and 'ANGULAR_CLI_VERSION=22.3.0' in angular_df)
@@ -573,6 +579,9 @@ def test_compose_and_dockerfile():
               and 'DB_USER=ad' in (repo / '.env.example').read_text(encoding='utf-8')
               and 'CREATE USER IF NOT EXISTS' in (repo / 'docker/mariadb/healthcheck.sh').read_text(encoding='utf-8'),
               (svcs['backend']['environment'], svcs['db']['environment']))
+        backend_targets = {p.get('target') for p in svcs['backend'].get('ports', [])}
+        check('compose.yaml exposes Laravel (8000) and Vite (5173) dev ports on backend',
+              {80, 8000, 5173}.issubset(backend_targets), backend_targets)
 
 
 with tempfile.TemporaryDirectory(prefix='daw-linux-tests-') as tmp:

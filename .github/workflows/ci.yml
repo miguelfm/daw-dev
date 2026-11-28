@@ -30,12 +30,13 @@ jobs:
       - name: Comprobar a contorna
         run: ./scripts/check.sh --build
 
-      - name: Comprobar as versións de PHP e Xdebug
+      - name: Comprobar as versións de PHP, Xdebug e ferramentas
         run: |
           docker compose exec -T backend php --version
           test "$(docker compose exec -T backend php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')" = "$PHP_VERSION"
           docker compose exec -T backend php -r 'exit(str_starts_with((string) phpversion("xdebug"), "3.6.") ? 0 : 1);'
-          docker compose exec -T backend php -r 'exit(mb_strlen("ñá") === 2 ? 0 : 1);'
+          docker compose exec -T backend php -r 'exit(mb_strlen("ñá") === 2 && extension_loaded("pcntl") ? 0 : 1);'
+          docker compose exec -T backend sh -ec 'node -v && npm -v && sqlite3 --version && hurl --version'
 
       - name: Logs se algo falla
         if: failure()

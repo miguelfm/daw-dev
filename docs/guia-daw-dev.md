@@ -127,7 +127,9 @@ Para Angular, executa `daw-start-frontend` e conéctate en VS Code por
 
 | Servizo | Enderezo | Arranque |
 |---|---|---|
-| Web | <http://localhost/> | `daw-start` |
+| Web (Apache) | <http://localhost/> | `daw-start` |
+| Laravel (desenvolvemento) | <http://localhost:8000/> | `artisan serve` |
+| Vite (Tailwind / JS) | <http://localhost:5173/> | `npm run dev` |
 | phpMyAdmin | <http://localhost:8081/> | `daw-start-all` |
 | MariaDB | `localhost`, porto `3306` | `daw-start-db` |
 | Manual de PHP | <http://localhost:8080/> | `daw-start-doc` |
@@ -136,7 +138,9 @@ Para Angular, executa `daw-start-frontend` e conéctate en VS Code por
 
 Estes portos son accesibles desde o propio computador. Apache amosa a listaxe
 de ficheiros ao abrir un cartafol; para executar un `index.php`, abre o seu
-enderezo completo.
+enderezo completo. Para Laravel e Vite dentro de `daw-shell`, indica o enderezo
+de escoita (`php artisan serve --host=0.0.0.0` e `npm run dev -- --host 0.0.0.0`)
+para chegar desde o navegador do equipo.
 
 As contas incluídas en MariaDB son as seguintes:
 
@@ -163,11 +167,11 @@ daw-shell
 ```
 
 `daw-shell` entra no contedor `backend` como `ad`, en `/var/www/html`. Tes
-PHP, Composer, o cliente de MariaDB (`mariadb -u ad -p dwcs`, xa configurado
-para o servidor `db`) e os datos das tarefas en `/home/ad/data`. Se o contedor
-está parado, arráncao antes con `daw-start` (ou `daw-start-db` se precisas
-MariaDB). Dentro do contedor, `sudo` funciona sen contrasinal. Escribe `exit`
-para volver á terminal anterior.
+PHP, Composer, Node.js/npm (para Laravel/Vite), `sqlite3`, `hurl`, o cliente
+de MariaDB (`mariadb -u ad -p dwcs`, xa configurado para o servidor `db`) e os
+datos das tarefas en `/home/ad/data`. Se o contedor está parado, arráncao antes
+con `daw-start` (ou `daw-start-db` se precisas MariaDB). Dentro do contedor,
+`sudo` funciona sen contrasinal. Escribe `exit` para volver á terminal anterior.
 
 Para traballar con Git, Docker ou `curl --manual` fóra do contedor:
 

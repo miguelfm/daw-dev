@@ -110,6 +110,11 @@ if docker compose exec -T -u ad backend bash -c 'd=$(mktemp -d) && cd "$d" && co
 else
     fallo "composer require (sen acceso a packagist.org?)"
 fi
+if tools=$(docker compose exec -T -u ad backend sh -ec 'php -m | grep -qx pcntl && printf "Node %s · npm %s · SQLite %s · %s" "$(node -v)" "$(npm -v)" "$(sqlite3 --version | cut -d" " -f1)" "$(hurl --version | head -n 1 | cut -d" " -f1-2)"' 2>/dev/null); then
+    ok "ferramentas Laravel/API (ext/pcntl · $tools)"
+else
+    fallo "faltan ferramentas de Laravel/API en backend (pcntl, node, npm, sqlite3 ou hurl)"
+fi
 
 seccion "Ficheiros e permisos"
 echo '<?php file_put_contents(__DIR__ . "/'"$PROBA"'.txt", "x"); echo "v1";' > "$WWW/$PROBA.php"

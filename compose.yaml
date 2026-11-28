@@ -21,6 +21,9 @@ services:
     image: ${DAW_PHP_IMAGE:-ghcr.io/miguelfm/daw-php}:${PHP_VERSION:-8.6}
     ports:
       - "${WEB_PORT:-80}:80"
+      # Servidor de desenvolvemento de Laravel (`php artisan serve --host=0.0.0.0`) e Vite (`npm run dev -- --host 0.0.0.0`)
+      - "${LARAVEL_PORT:-127.0.0.1:8000}:8000"
+      - "${VITE_PORT:-127.0.0.1:5173}:5173"
     volumes:
       - ${WWW_DIR:-./www}:/var/www/html
       # Usa a configuración do repositorio tamén coas imaxes publicadas.
