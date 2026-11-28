@@ -238,6 +238,97 @@ Para depurar unha petición con Xdebug desde VS Code dentro do contedor:
   sudo chown ad /var/www/html/U3/A4/code/index.php
   ```
 
+## Convivencia con VirtualBox (Hyper-V en Windows e KVM en Linux)
+
+### En Windows 11 (WSL2 e Hyper-V)
+
+WSL2 (e, polo tanto, DAW Dev en Windows) executa sobre o hipervisor de Windows
+(**Hyper-V**), que ao arrancar toma o control das extensións de virtualización
+da CPU (**Intel VT-x / AMD-V**). Cando Hyper-V está activo, VirtualBox pode
+arrancar usando a capa de compatibilidade de Windows (icona da tartaruga verde
+na barra de estado), pero con menor rendemento e posibles erros nalgunhas
+máquinas virtuais.
+
+Os cambios con `bcdedit` requiren **permisos de administración** e un reinicio
+de Windows; están pensados para o teu equipo persoal na casa.
+
+**Comprobar se Hyper-V está activo** (en PowerShell normal, sen administrador):
+
+```powershell
+(Get-CimInstance Win32_ComputerSystem).HypervisorPresent
+```
+
+Devolve `True` se o hipervisor está en marcha (WSL2 e DAW Dev funcionan) ou
+`False` se VT-x/AMD-V está libre para VirtualBox a rendemento nativo.
+
+**Desactivar ou volver activar Hyper-V** (PowerShell **como administrador** e
+reiniciar Windows despois):
+
+```powershell
+# Desactivar Hyper-V (VirtualBox nativo; WSL2/DAW Dev non arrancarán)
+bcdedit /set hypervisorlaunchtype off
+
+# Volver activar Hyper-V (necesario para WSL2 e DAW Dev)
+bcdedit /set hypervisorlaunchtype auto
+```
+
+Se tras poñelo en `off` e reiniciar `HypervisorPresent` segue devolvendo
+`True`, desactiva tamén **Integridade da memoria** (*Seguridade de Windows →
+Seguridade do dispositivo → Illamento do núcleo*) e reinicia de novo.
+
+**Crear un menú de arranque dual** para escoller ao encender o equipo sen
+executar `bcdedit` cada vez (PowerShell **como administrador**; mantén as
+comiñas arredor de `"{current}"` e `"{GUID}"`):
+
+```powershell
+# 1. Copiar a entrada actual (anota o {GUID} que devolve)
+bcdedit /copy "{current}" /d "Windows 11 (VirtualBox sen Hyper-V)"
+
+# 2. Desactivar Hyper-V só nesa copia (usa o {GUID} anterior)
+bcdedit /set "{GUID}" hypervisorlaunchtype off
+
+# 3. Opcional: renomear a entrada orixinal e fixar o tempo do menú
+bcdedit /set "{current}" description "Windows 11 (DAW Dev / WSL2)"
+bcdedit /timeout 5
+```
+
+Para eliminar a entrada extra no futuro, executa `bcdedit /delete "{GUID}"`
+como administrador.
+
+::: note
+
+Se o teu equipo ten **BitLocker** activado, modificar o arranque con `bcdedit`
+pode pedir a chave de recuperación ao reiniciar. Comproba que tes a chave
+gardada antes de facer o cambio.
+
+:::
+
+### En Linux (Docker, VirtualBox e KVM)
+
+En Linux, **DAW Dev (Docker) non entra en conflito con VirtualBox**: os
+contedores corren directamente sobre o núcleo Linux, sen hipervisor nin acceso
+exclusivo a VT-x/AMD-V, polo que podes usar DAW Dev e VirtualBox á vez a
+rendemento nativo.
+
+A incompatibilidade equivalente en Linux dáse entre **KVM/QEMU** (virt-manager,
+GNOME Boxes, emulador de Android) e **VirtualBox**, xa que ambos reclaman
+VT-x/AMD-V. En núcleos Linux recentes (6.12 ou superior), o módulo `kvm`
+reserva a virtualización xa no arranque e VirtualBox pode fallar con
+`VERR_VMX_IN_USE` ou `VERR_SVM_IN_USE` aínda sen ningunha máquina de KVM aberta:
+
+```bash
+# Comprobar se o módulo KVM está cargado
+lsmod | grep kvm
+
+# Liberar KVM ata o seguinte reinicio (en AMD usa kvm_amd)
+sudo modprobe -r kvm_intel
+```
+
+Se usas VirtualBox con frecuencia en Linux 6.12+, podes engadir o parámetro do
+núcleo `kvm.enable_virt_at_load=0` no xestor de arranque (GRUB ou
+systemd-boot): así KVM só toma a CPU cando realmente arrancas unha máquina de
+KVM, permitindo alternar con VirtualBox sen reiniciar.
+
 [guia-angular]: https://github.com/miguelfm/daw-dev/blob/main/docs/guia-angular-alumnado.md
 [instalacion-windows]: https://github.com/miguelfm/daw-dev/blob/main/docs/wsl2-alumnado.md#1-instalaci%C3%B3n-s%C3%B3-a-primeira-vez
 [instalacion-linux]: https://github.com/miguelfm/daw-dev#posta-en-marcha
