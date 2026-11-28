@@ -30,7 +30,7 @@ services:
       # Credenciais dispoñibles en PHP con getenv('DB_HOST')...
       DB_HOST: db
       DB_NAME: ${DB_NAME:-dwcs}
-      DB_USER: ${DB_USER:-dwcs}
+      DB_USER: ${DB_USER:-ad}
       DB_PASSWORD: ${DB_PASSWORD:-abc123..}
     extra_hosts:
       # Necesario en Linux para que Xdebug chegue ao IDE do anfitrión
@@ -57,7 +57,7 @@ services:
     environment:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-abc123..}
       MARIADB_DATABASE: ${DB_NAME:-dwcs}
-      MARIADB_USER: ${DB_USER:-dwcs}
+      MARIADB_USER: ${DB_USER:-ad}
       MARIADB_PASSWORD: ${DB_PASSWORD:-abc123..}
       # Se se actualiza a serie no .env, MariaDB actualiza os datos existentes ao arrancar
       MARIADB_AUTO_UPGRADE: "1"

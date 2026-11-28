@@ -536,7 +536,7 @@ exit 0
         $stage=Join-Path $script:Temp 'stage'
         $m=New-DawProjectStage (Join-Path $script:Repo 'windows/classroom') $stage
         $paths=@($m.Files|ForEach-Object {$_.Path})
-        foreach($p in @('compose.override.yaml','html/.devcontainer/devcontainer.json','html/.devcontainer/compose.devcontainer.yaml','html/.vscode/launch.json','html/.vscode/settings.json','docs/guia-inicio-alumnado.pdf','scripts/daw.sh','docker/classroom/zz-classroom.ini','data/README.txt')){Assert ($p -in $paths) "Missing $p"}
+        foreach($p in @('compose.override.yaml','html/.devcontainer/devcontainer.json','html/.devcontainer/compose.devcontainer.yaml','html/.vscode/launch.json','html/.vscode/settings.json','docs/guia-daw-dev.pdf','scripts/daw.sh','docker/classroom/zz-classroom.ini','data/README.txt')){Assert ($p -in $paths) "Missing $p"}
         # In the classroom the environment is ~/.daw: VS Code opens ~/html, with its own settings.
         foreach($p in @('.devcontainer/devcontainer.json','.devcontainer/compose.devcontainer.yaml','.vscode/launch.json','.vscode/settings.json')){Assert ($p -notin $paths) "Unused in the classroom: $p"}
         $settings=[IO.File]::ReadAllBytes((Join-Path $stage 'files/html/.vscode/settings.json'))

@@ -567,6 +567,12 @@ def test_compose_and_dockerfile():
         check('compose.yaml pins mariadb and phpmyadmin versions',
               svcs['db']['image'] == 'mariadb:12.3' and svcs['db-admin']['image'] == 'phpmyadmin:5.2.3',
               (svcs['db']['image'], svcs['db-admin']['image']))
+        check('compose.yaml and .env.example default DB_USER to ad and healthcheck provisions it',
+              svcs['backend']['environment'].get('DB_USER') == 'ad'
+              and svcs['db']['environment'].get('MARIADB_USER') == 'ad'
+              and 'DB_USER=ad' in (repo / '.env.example').read_text(encoding='utf-8')
+              and 'CREATE USER IF NOT EXISTS' in (repo / 'docker/mariadb/healthcheck.sh').read_text(encoding='utf-8'),
+              (svcs['backend']['environment'], svcs['db']['environment']))
 
 
 with tempfile.TemporaryDirectory(prefix='daw-linux-tests-') as tmp:

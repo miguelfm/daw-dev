@@ -1164,7 +1164,7 @@ function New-DawProjectStage {
     $sharedPaths=[ordered]@{}
     foreach($relative in @(
         '.gitignore','Dockerfile','README.md',
-        'docs/guia-inicio-alumnado.md','docs/guia-inicio-alumnado.pdf',
+        'docs/guia-daw-dev.md','docs/guia-daw-dev.pdf',
         'docs/guia-angular-alumnado.md','docs/guia-angular-alumnado.pdf',
         'docs/wsl2-alumnado.md','docs/vscode-perfis.md','docs/windows11-contedores.md',
         'scripts/daw.sh','scripts/daw_helpers.py','scripts/check.sh','scripts/keep-alive.sh','scripts/setup-angular.sh',

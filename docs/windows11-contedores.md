@@ -12,7 +12,7 @@ en calquera cartafol, cos comandos `daw-*`. Os comandos e a súa axuda están en
 
 Para preparar o equipo, consulta a [guía de instalación](wsl2-alumnado.md).
 Se usas o paquete da aula, a activación xa instala os lanzadores para a
-distribución `linux`. Consulta a [guía rápida da aula](guia-inicio-alumnado.md).
+distribución `linux`. Consulta a [guía de DAW Dev](guia-daw-dev.md).
 
 ## Instalar os comandos no PATH do usuario
 
@@ -299,7 +299,7 @@ abre <http://localhost/index.php>. Para outros exercicios ou demostracións (por
 Todo o que se garda en `www/`, agás `index.php` e `info.php`, está excluído no `.gitignore`
 para evitar versionar material privado ou solucións no repositorio público.
 Este comportamento vén configurado por defecto en Apache.
-As credenciais de exemplo da BD son usuario `dwcs`, contrasinal `abc123..` e base
+As credenciais de exemplo da BD son usuario `ad`, contrasinal `abc123..` e base
 de datos `dwcs`. Dentro dos contedores, o servidor da BD é `db`.
 
 Portainer permite consultar e xestionar os contedores graficamente. O seu certificado

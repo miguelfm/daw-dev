@@ -561,7 +561,7 @@ proxecto con nomes e portos propios.
 
 ### Contrasinais
 
-MariaDB usa `abc123..` para `dwcs` e `root`. As contas de Linux non teñen contrasinal:
+MariaDB usa `abc123..` para `ad` e `root`. As contas de Linux non teñen contrasinal:
 `ad` usa `sudo` sen contrasinal no contedor, e na distribución `linux` está bloqueada e sen
 `sudo`. A guía do alumnado recólleo.
 
@@ -614,7 +614,7 @@ segue as [probas de rendemento de Angular en WSL2 e VirtualBox](rendemento-angul
 
 ## 5. Uso diario sen administrador
 
-Para o material de clase, usa a guía rápida de inicio ([Markdown](guia-inicio-alumnado.md) · [PDF](guia-inicio-alumnado.pdf)).
+Para o material de clase, usa a guía de DAW Dev ([Markdown](guia-daw-dev.md) · [PDF](guia-daw-dev.pdf)).
 
 Abre unha terminal nova despois da primeira instalación:
 

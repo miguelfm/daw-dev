@@ -15,12 +15,12 @@ servidores nin bases de datos no equipo.
 
 ## Requisitos
 
+- **Guía de uso (aula e casa, Linux e Windows):** [Markdown](docs/guia-daw-dev.md) · [PDF](docs/guia-daw-dev.pdf).
 - **Linux (Arch Linux, Debian, Ubuntu, Fedora...):** Docker Engine + plugin `compose`. O teu usuario debe pertencer ao grupo `docker` para executar sen `sudo` (ex. en Arch: `sudo pacman -S docker docker-compose`, `sudo systemctl enable --now docker.service`, `sudo usermod -aG docker $USER`).
 - **Windows 11:** WSL2 con Debian e Docker Engine, sen Docker Desktop. Guías:
   [preparación dos equipos (administración)](docs/wsl2-administracion.md),
-  [instalación e uso](docs/wsl2-alumnado.md),
-  [lanzadores e acceso aos ficheiros](docs/windows11-contedores.md) e
-  guía rápida da aula ([Markdown](docs/guia-inicio-alumnado.md) · [PDF](docs/guia-inicio-alumnado.pdf)).
+  [instalación e uso](docs/wsl2-alumnado.md) e
+  [lanzadores e acceso aos ficheiros](docs/windows11-contedores.md).
 - **Aulas con contas persoais:** [despregamento remoto desde o profesor, distribución `linux`, execución paralela e soporte para aulas compartidas](docs/aula-windows11.md).
 - **Xestión gráfica opcional:** [Portainer CE en Debian/WSL2](docs/wsl2-alumnado.md#portainer-ce-xestión-gráfica-opcional),
   para xestionar Docker desde o navegador en <https://localhost:9443>.
@@ -115,7 +115,7 @@ Consulta a [guía de xestión de contedores en Windows 11](docs/windows11-conted
 | Ver estado, incluídos os parados        | `docker compose ps --all`                        |
 | Ver erros de PHP e do servidor backend      | `docker compose logs -f backend`                    |
 | Abrir unha shell no contedor            | `docker compose exec -u ad backend bash`           |
-| Consola de MariaDB                      | `docker compose exec -u ad backend mysql -u dwcs -p dwcs` |
+| Consola de MariaDB                      | `docker compose exec -u ad backend mysql -u ad -p dwcs` |
 | Consola de MariaDB como root            | `docker compose exec db mariadb -u root -p`     |
 | Composer                                | `docker compose exec -u ad backend composer require monolog/monolog` |
 | Executar un script PHP por consola      | `docker compose exec -u ad backend php script.php` |
@@ -365,17 +365,18 @@ onde teñas o proxecto. `daw-start-all` arranca os mesmos tres servizos en todos
 
 ## Base de datos
 
-Credenciais de exemplo por defecto (cámbianse no `.env`). Consérvanse os nomes `dwcs` da
-contorna orixinal para manter compatibles os exercicios e as bases de datos existentes:
+Credenciais de exemplo por defecto (cámbianse no `.env`). Úsase o mesmo usuario `ad` e o
+mesmo contrasinal `abc123..` da MV da aula, mantendo `dwcs` como nome da base de datos de exemplo:
 
 | Base de datos | Usuario | Contrasinal | Root       |
 |---------------|---------|-------------|------------|
-| `dwcs`        | `dwcs`  | `abc123..`  | `abc123..` |
+| `dwcs`        | `ad`    | `abc123..`  | `abc123..` |
 
-O contrasinal é o mesmo da MV da aula. Un `.env` ou un volume de MariaDB anteriores
-ao 24-11-2026 levan o contrasinal por defecto anterior: as ordes `daw-start` cambian
-o do `.env`, e MariaDB, ao arrancar, o dos usuarios `root` e `dwcs` que aínda o teñan
-(`docker/mariadb/healthcheck.sh`). Un contrasinal posto a man non se toca.
+Un `.env` ou un volume de MariaDB anteriores ao 24-11-2026 levan o contrasinal por defecto
+anterior, e os volumes anteriores usaban só o usuario `dwcs`: as ordes `daw-start` actualizan
+o contrasinal do `.env` e MariaDB, ao arrancar, actualiza os contrasinais por defecto anteriores
+e crea automaticamente o usuario `ad` se aínda non existe (`docker/mariadb/healthcheck.sh`),
+sen tocar outros usuarios nin contrasinais postos a man.
 
 As contas de Linux non teñen contrasinal: no contedor, `ad` usa `sudo` sen contrasinal;
 na distribución `linux` da aula, a conta `ad` está bloqueada e non ten `sudo`.
@@ -414,7 +415,7 @@ na distribución `linux` da aula, a conta `ad` está bloqueada e non ten `sudo`.
 Xdebug intenta conectar en **todas** as peticións (`start_with_request=yes`). Se VS Code non está escoitando non pasa nada: a páxina carga normal e sen avisos.
 
 Na aula, a configuración de PHP require `XDEBUG_TRIGGER`. Para a depuración en `~/html`,
-segue os [pasos da guía da aula](docs/guia-inicio-alumnado.md#traballar-con-visual-studio-code).
+segue os [pasos da guía de DAW Dev](docs/guia-daw-dev.md#traballar-con-visual-studio-code).
 
 O modo cámbiase no `.env` sen reconstruír (despois executa `docker compose up -d`):
 
@@ -556,4 +557,4 @@ paquete e o modelo, conservan o modo baixo demanda, verifican o IDE e esperan o 
 alumno. Desde o 26/11/2026 a instalación DAW Dev (distribución `linux`; desde o 27/11/2026, a contorna en
 `~/.daw` e o código web en `~/html`) substitúe sen migración a anterior: os paquetes antigos non se reutilizan. Véxase o [README dos scripts de aula](windows/classroom/README.md).
 
-Ver [solucións, actualización de paquetes e recuperación](docs/aula-correccions-20261113.md), [despregamento na aula 34 do 18/11/2026](docs/aula-despregamento-20261118.md), [despregamento na aula 31 do 19/11/2026](docs/aula-despregamento-20261119-aula31.md), [guía da aula](docs/aula-windows11.md), [guía do alumnado](docs/guia-inicio-alumnado.md), [Angular para DWCC](docs/guia-angular-alumnado.md) e as probas `tests/classroom.ps1`, `tests/overlay.py`, `tests/webroot.py`, `tests/codeserver.py`, `tests/projectmove.py`, `tests/devcontainer.py` e `tests/linux.py`.
+Ver [solucións, actualización de paquetes e recuperación](docs/aula-correccions-20261113.md), [despregamento na aula 34 do 18/11/2026](docs/aula-despregamento-20261118.md), [despregamento na aula 31 do 19/11/2026](docs/aula-despregamento-20261119-aula31.md), [guía da aula](docs/aula-windows11.md), [guía de DAW Dev](docs/guia-daw-dev.md), [Angular para DWCC](docs/guia-angular-alumnado.md) e as probas `tests/classroom.ps1`, `tests/overlay.py`, `tests/webroot.py`, `tests/codeserver.py`, `tests/projectmove.py`, `tests/devcontainer.py` e `tests/linux.py`.

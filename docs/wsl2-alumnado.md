@@ -38,7 +38,7 @@ wsl -d linux --cd /home/ad
 ```
 
 Para a primeira comprobación, os portos dos servizos e a depuración con Xdebug, consulta
-a guía rápida da aula ([Markdown](guia-inicio-alumnado.md) · [PDF](guia-inicio-alumnado.pdf)).
+a guía de DAW Dev ([Markdown](guia-daw-dev.md) · [PDF](guia-daw-dev.pdf)).
 Co modelo xa tes a distribución e Docker preparados. A instalación manual que segue é
 para equipos sen o paquete da aula.
 
@@ -136,7 +136,7 @@ uns minutos. Despois abre no navegador de Windows:
 
 - <http://localhost>: listaxe de ficheiros e subdirectorios.
 - <http://localhost/index.php>: páxina de comprobación. Debe saír todo en verde.
-- <http://localhost:8081>: phpMyAdmin (usuario `dwcs`, contrasinal `abc123..`).
+- <http://localhost:8081>: phpMyAdmin (usuario `ad`, contrasinal `abc123..`).
 
 Para comprobar todo (servidor, base de datos, Composer, permisos e Xdebug):
 
