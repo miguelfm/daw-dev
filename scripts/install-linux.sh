@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Configura unha instalación local en Linux reproducindo a disposición da aula:
-# - código web en ~/html (coa configuración de Dev Container e VS Code xerada desde overlay/)
-# - datos das tarefas fóra da raíz web en ~/data
+# Configura unha instalación local en Linux reproducindo a disposición da aula
+# sen ensuciar directamente $HOME:
+# - código web en <Documentos>/daw/html (vía xdg-user-dir DOCUMENTS; respaldo ~/Documents/daw/html)
+#   coa configuración de Dev Container e VS Code xerada desde overlay/
+# - datos das tarefas fóra da raíz web en <Documentos>/daw/data
 # - .env e compose.override.yaml na raíz do proxecto (ignorados en git)
 # - lanzadores daw-* en ~/.local/bin
 #
 # Uso:
 #   ./scripts/install-linux.sh [--html-dir DIR] [--data-dir DIR] [--no-commands] [--force]
 #
-# Seguro para repetir: non sobrescribe o código de ~/html, os datos de ~/data nin un .env existente.
+# Seguro para repetir: non sobrescribe o código web, os datos nin un .env existente.
 # --force rexenera só os ficheiros de configuración derivados (compose.override.yaml, .devcontainer e .vscode).
 set -euo pipefail
 
@@ -16,8 +18,22 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 OVERLAY_DIR="$PROJECT_DIR/windows/classroom/overlay"
 
-HTML_DIR="$HOME/html"
-DATA_DIR="$HOME/data"
+resolve_default_base_dir() {
+    local docs=""
+    if command -v xdg-user-dir >/dev/null 2>&1; then
+        docs=$(xdg-user-dir DOCUMENTS 2>/dev/null || true)
+    fi
+    docs=${docs%/}
+    if [[ -n $docs && $docs != "${HOME%/}" ]]; then
+        printf '%s/daw\n' "$docs"
+    else
+        printf '%s/Documents/daw\n' "${HOME%/}"
+    fi
+}
+
+DEFAULT_BASE_DIR="$(resolve_default_base_dir)"
+HTML_DIR="$DEFAULT_BASE_DIR/html"
+DATA_DIR="$DEFAULT_BASE_DIR/data"
 INSTALL_COMMANDS=1
 FORCE=0
 
@@ -42,7 +58,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -h|--help)
-            sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -102,7 +118,7 @@ else
     fi
 fi
 
-# compose.override.yaml e ~/html/.devcontainer/devcontainer.json derivados do overlay
+# compose.override.yaml e <html_dir>/.devcontainer/devcontainer.json derivados do overlay
 python3 - "$PROJECT_DIR" "$OVERLAY_DIR" "$HTML_DIR" "$DATA_DIR" "$FORCE" <<'PY'
 from pathlib import Path
 import json, os, sys

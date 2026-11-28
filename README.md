@@ -54,11 +54,13 @@ Para comprobar a contorna completa (servidor, base de datos, Composer, permisos,
 ./scripts/check.sh --all    # tamén documentación sen conexión e frontend (Angular por SSH)
 ```
 
-Se en Linux queres reproducir a mesma disposición da aula (`~/html` como código web con Dev Container propio, `~/data` fóra da raíz web, `.env`, `compose.override.yaml` e os lanzadores `daw-*`) nun só paso reproducible:
+Se en Linux queres reproducir a mesma disposición da aula cun espazo de traballo propio fóra do repositorio (`~/Documents/daw/html` —ou o cartafol `Documentos` de XDG— con Dev Container propio, `~/Documents/daw/data` fóra da raíz web, `.env`, `compose.override.yaml` e os lanzadores `daw-*`) nun só paso reproducible:
 
 ```bash
 ./scripts/install-linux.sh
 ```
+
+Podes personalizar as rutas con `--html-dir DIR` e `--data-dir DIR`.
 
 > **Linux:** a imaxe publicada usa o UID 1000, o do primeiro usuario de case todas as distribucións. Se o teu é
 > outro (comproba con `id`), pon `USER_UID` e `USER_GID` no `.env` e constrúe a túa con `docker compose build`.

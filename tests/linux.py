@@ -260,6 +260,42 @@ def test_install_linux(base):
           and (data / 'README.txt').read_text(encoding='utf-8') == 'my data\n'
           and 'XDEBUG_MODE=off' in (proj / '.env').read_text(encoding='utf-8'))
 
+    # Default paths resolve via xdg-user-dir DOCUMENTS (<Documentos>/daw/{html,data})
+    proj_xdg = base / 'linux-install/daw-dev-xdg'
+    home_xdg = base / 'linux-install/home-xdg'
+    stub_xdg = base / 'linux-install/stub-xdg'
+    copy_repo(proj_xdg)
+    stub_xdg.mkdir(parents=True)
+    xdg_bin = stub_xdg / 'xdg-user-dir'
+    xdg_bin.write_text('#!/usr/bin/env bash\nprintf "%s/Documentos\\n" "$HOME"\n', encoding='utf-8')
+    xdg_bin.chmod(0o755)
+    env_xdg = dict(os.environ, HOME=str(home_xdg), PATH=f'{stub_xdg}:{os.environ["PATH"]}')
+    run('bash', str(proj_xdg / 'scripts/install-linux.sh'), '--no-commands', env=env_xdg)
+    expected_html = home_xdg / 'Documentos/daw/html'
+    expected_data = home_xdg / 'Documentos/daw/data'
+    check('install-linux.sh defaults to <xdg-user-dir DOCUMENTS>/daw/{html,data}',
+          (expected_html / 'index.php').is_file()
+          and (expected_data / 'README.txt').is_file()
+          and f'WWW_DIR={expected_html.resolve()}' in (proj_xdg / '.env').read_text(encoding='utf-8')
+          and str(expected_data.resolve()) in (proj_xdg / 'compose.override.yaml').read_text(encoding='utf-8'))
+
+    # Fallback when xdg-user-dir returns $HOME (headless/unconfigured) -> $HOME/Documents/daw/{html,data}
+    proj_fb = base / 'linux-install/daw-dev-fb'
+    home_fb = base / 'linux-install/home-fb'
+    stub_fb = base / 'linux-install/stub-fb'
+    copy_repo(proj_fb)
+    stub_fb.mkdir(parents=True)
+    xdg_fb = stub_fb / 'xdg-user-dir'
+    xdg_fb.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$HOME"\n', encoding='utf-8')
+    xdg_fb.chmod(0o755)
+    env_fb = dict(os.environ, HOME=str(home_fb), PATH=f'{stub_fb}:{os.environ["PATH"]}')
+    run('bash', str(proj_fb / 'scripts/install-linux.sh'), '--no-commands', env=env_fb)
+    check('install-linux.sh falls back to ~/Documents/daw/{html,data} when xdg-user-dir returns $HOME',
+          (home_fb / 'Documents/daw/html/index.php').is_file()
+          and (home_fb / 'Documents/daw/data/README.txt').is_file()
+          and not (home_fb / 'html').exists()
+          and not (home_fb / 'daw').exists())
+
 
 def test_doc_fallback_and_pinned_aliases(base):
     proj = base / 'doc-proj'
