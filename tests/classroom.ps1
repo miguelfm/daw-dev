@@ -1137,6 +1137,46 @@ foreach(`$n in `$Number){
         $daw=[IO.File]::ReadAllText($dawPath)
         Assert (-not $daw.Contains("'DAW-Dev'") -and $daw.Contains('Get-DawWslDevContainerUri'))
     }
+    Test 'daw-laravel-new forwards options through daw.ps1 and skips Docker wait on help' {
+        $dawPath=Join-Path $script:Repo 'windows/daw.ps1'
+        $savedRepair=$env:DAW_SKIP_LAUNCHER_REPAIR
+        try{
+            $env:DAW_SKIP_LAUNCHER_REPAIR='1'
+            $calls=[Collections.ArrayList]::new()
+            function wsl.exe {
+                $null=$calls.Add(@($args))
+                $global:LASTEXITCODE=0
+            }
+            & $dawPath -Action laravel-new -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad U6/tenda --css bootstrap --db mariadb --db-name tenda --api --version '^13.0' --no-scaffold
+            $execCall=@($calls|Where-Object { $_ -contains 'scripts/daw.sh' })
+            Assert ($execCall.Count -eq 1) ($calls|Out-String)
+            $joined=$execCall[0] -join ' '
+            Assert ($joined.Contains('scripts/daw.sh laravel-new U6/tenda --css bootstrap --db mariadb --db-name tenda --api --version ^13.0 --no-scaffold')) "Unexpected forwarded args: $joined"
+            Assert (@($calls|Where-Object { ($_ -join ' ').Contains('docker info') }).Count -eq 1) 'Expected Docker wait for project creation'
+
+            # Home install (no -ProjectPath/-LinuxUser): U6/tenda must NOT be captured by positional parameters.
+            $calls.Clear()
+            & $dawPath -Action laravel-new -Distribution Debian U6/tenda --css pico --db mariadb
+            $homeCall=@($calls|Where-Object { $_ -contains 'scripts/daw.sh' })
+            Assert ($homeCall.Count -eq 1 -and (($homeCall[0] -join ' ').Contains('scripts/daw.sh laravel-new U6/tenda --css pico --db mariadb'))) ($calls|Out-String)
+
+            # Help skips Docker wait.
+            $calls.Clear()
+            & $dawPath -Action laravel-new -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad --help
+            Assert (@($calls|Where-Object { ($_ -join ' ').Contains('docker info') }).Count -eq 0) 'Help must skip Docker wait'
+            $helpCall=@($calls|Where-Object { $_ -contains 'scripts/daw.sh' })
+            Assert ($helpCall.Count -eq 1 -and (($helpCall[0] -join ' ').Contains('scripts/daw.sh laravel-new --help'))) ($calls|Out-String)
+
+            # @PSBoundParameters splatting from wsl/daw.ps1 keeps working.
+            $calls.Clear()
+            $splat=@{ Action='status'; Distribution='Debian' }
+            & $dawPath @splat
+            $splatCall=@($calls|Where-Object { $_ -contains 'scripts/daw.sh' })
+            Assert ($splatCall.Count -eq 1 -and (($splatCall[0] -join ' ').Contains('scripts/daw.sh status'))) ($calls|Out-String)
+        }finally{
+            if($null -eq $savedRepair){Remove-Item env:DAW_SKIP_LAUNCHER_REPAIR -ErrorAction SilentlyContinue}else{$env:DAW_SKIP_LAUNCHER_REPAIR=$savedRepair}
+        }
+    }
     Test 'Xdebug maps the Apache web root to the workspace, in the repository and in the classroom' {
         $repo=[IO.File]::ReadAllText((Join-Path $script:Repo '.vscode/launch.json'))
         Assert ($repo.Contains('"/var/www/html": "${workspaceFolder}/www"') -and -not $repo.Contains('/home/ad/html'))

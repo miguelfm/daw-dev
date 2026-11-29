@@ -65,13 +65,15 @@ def make_image_tarball(path, repo_tags):
 def test_list_commands():
     linux_cmds = run('bash', str(repo / 'scripts/daw.sh'), '--list-commands').stdout.splitlines()
     model_cmds = run('bash', str(repo / 'scripts/daw.sh'), '--list-commands', '--model').stdout.splitlines()
-    check('daw.sh --list-commands returns unique Linux commands including daw-publicar',
+    check('daw.sh --list-commands returns unique Linux commands including daw-publicar and daw-laravel-new',
           len(linux_cmds) >= 15 and len(linux_cmds) == len(set(linux_cmds))
-          and 'daw' in linux_cmds and 'daw-publicar' in linux_cmds and 'daw-start-frontend' in linux_cmds,
+          and 'daw' in linux_cmds and 'daw-publicar' in linux_cmds
+          and 'daw-start-frontend' in linux_cmds and 'daw-laravel-new' in linux_cmds,
           linux_cmds)
     check('daw.sh --list-commands --model returns unique classroom model commands',
           len(model_cmds) >= 9 and len(model_cmds) == len(set(model_cmds))
-          and 'daw-start' in model_cmds and 'daw-code' not in model_cmds,
+          and 'daw-start' in model_cmds and 'daw-laravel-new' in model_cmds
+          and 'daw-code' not in model_cmds,
           model_cmds)
     bad = run('bash', str(repo / 'scripts/daw.sh'), '--list-commands', '--unknown', check_rc=False)
     check('daw.sh --list-commands rejects unknown options', bad.returncode == 2, bad.stderr)
@@ -735,12 +737,20 @@ with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
         return [json.loads(line) for line in log_file.read_text(encoding='utf-8').splitlines() if line]
 
     try:
-        # 1. Help & argument validation
+        # 1. Help & argument validation (direct, daw laravel-new, and daw-laravel-new symlink)
         h1 = run('bash', str(script), '--help', env=make_env())
         h2 = run('bash', str(repo / 'scripts/daw.sh'), 'laravel-new', '--help', env=make_env())
-        check('laravel-new.sh --help works directly and via daw.sh laravel-new',
-              'daw-laravel-new' in h1.stdout and '--css' in h1.stdout and '--api' in h2.stdout,
-              (h1.stdout, h2.stdout))
+        link_bin = base / 'laravel-link-bin'
+        link_bin.mkdir()
+        link = link_bin / 'daw-laravel-new'
+        link.symlink_to(repo / 'scripts/daw.sh')
+        h3 = run(str(link), '--help', env=make_env())
+        no_arg = run(str(link), env=make_env(), check_rc=False)
+        check('laravel-new.sh --help works directly, via daw laravel-new and via daw-laravel-new symlink',
+              'daw-laravel-new' in h1.stdout and '--css' in h1.stdout
+              and '--api' in h2.stdout and '--api' in h3.stdout
+              and no_arg.returncode == 2 and 'daw-laravel-new' in no_arg.stderr,
+              (h1.stdout, h2.stdout, h3.stdout, no_arg.returncode, no_arg.stderr))
 
         bad_css = run('bash', str(script), 'app', '--css', 'bulma', cwd=work, env=make_env(), check_rc=False)
         bad_db = run('bash', str(script), 'app', '--db', 'oracle', cwd=work, env=make_env(), check_rc=False)

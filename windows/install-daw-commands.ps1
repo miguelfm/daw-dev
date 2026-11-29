@@ -79,6 +79,7 @@ $commands = [ordered]@{
     'daw-web-shell' = 'shell'
     'daw-shell' = 'shell'
     'daw-wsl-shell' = 'wsl-shell'
+    'daw-laravel-new' = 'laravel-new'
     'daw-code' = 'code'
     'daw-web-root' = 'web-root'
     'daw-www' = 'www'

@@ -241,6 +241,7 @@ terminal para cargar os nomes actualizados.
 | `daw-status` | Mostra unha táboa compacta co nome, estado e portos dos contedores existentes da contorna, incluídos os parados. |
 | `daw-logs` | Mostra as últimas 100 liñas de logs por servizo e segue as novas; `Ctrl+C` sae da consulta. |
 | `daw-shell` | Abre Bash no backend como `ad`. `daw-web-shell` segue funcionando como alias. |
+| `daw-laravel-new` | Crea un proxecto Laravel no backend con perfís de estilos (`pico`, `bootstrap`, `tailwind`, `none`), BD (`sqlite`/`mariadb`) e `--api` con CORS para Angular. |
 | `daw-wsl-shell` | Desde Windows, abre `linux` no cartafol persoal na aula ou Debian no cartafol do proxecto nunha instalación manual. |
 | `daw-web-root` | Amosa a ruta nativa en Linux e macOS. En Windows con WSL amosa a ruta do Explorador seguida da de Debian. |
 | `daw-code` | Abre VS Code. Na aula abre `~/html` en WSL. O lanzador de Windows acepta `-Container` para abrir directamente o Dev Container. |

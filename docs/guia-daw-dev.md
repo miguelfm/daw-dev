@@ -116,14 +116,15 @@ As ordes `daw-*` son iguais en Linux (Bash, Zsh ou Fish) e en Windows
 | `daw-code` | Abre a raíz web en Visual Studio Code (en Windows tamén `-Container` e `-Local`) |
 | `daw-web-root` | Amosa a ruta da raíz web (en Windows, `-Open` ábrea no Explorador) |
 | `daw-shell` | Abre a terminal do contedor de Apache e PHP como `ad` |
+| `daw-laravel-new` | Crea un proxecto Laravel (`--css`, `--db`, `--api`) na raíz web |
 | `daw-wsl-shell` | *(Só Windows/WSL2)* Abre a distribución Linux en `~` ou no proxecto |
 | `daw-stop` | Para DAW Dev ao rematar e conserva os ficheiros e a base de datos |
 | `daw-help` | Lista as ordes |
 
 Para Angular, executa `daw-start-frontend` e conéctate en VS Code por
 **Remote - SSH** a `dwcc-angular`. Consulta a [guía de Angular para DWCC][guia-angular].
-Para crear e executar proxectos de Laravel dentro de `daw-shell` (ou no Dev
-Container) con `daw-laravel-new`, consulta a [guía de Laravel para DWCS][guia-laravel].
+Para crear e executar proxectos de Laravel con `daw-laravel-new` (desde o
+terminal do equipo ou dentro de `daw-shell`), consulta a [guía de Laravel para DWCS][guia-laravel].
 
 ## Enderezos dos servizos
 

@@ -1,17 +1,69 @@
-﻿param(
-    [string]$Action = 'help',
-    [string]$Distribution = 'Debian',
-    # Ruta absoluta dentro de Debian, ou ruta Windows da copia habitual.
-    [string]$ProjectPath,
-    [ValidatePattern('^[a-z_][a-z0-9_-]*$')][string]$LinuxUser,
-    [switch]$Open,
-    [switch]$Local,
-    [switch]$Container,
-    [string]$PackageDirectory,
-    [switch]$SkipVSCode,
-    # daw-activate: substitúe a distribución doutro paquete e borra todo o seu contido.
-    [switch]$Reinstall
-)
+﻿# Sen param(...) nin [CmdletBinding()]: en powershell.exe -File, [CmdletBinding()] interpreta
+# --db como -Debug e param(...) captura argumentos posicionais (ex. U6/tenda) antes de $args.
+$Action = 'help'
+$Distribution = 'Debian'
+# Ruta absoluta dentro de Debian, ou ruta Windows da copia habitual.
+$ProjectPath = $null
+$LinuxUser = $null
+$Open = $false
+$Local = $false
+$Container = $false
+$PackageDirectory = $null
+$SkipVSCode = $false
+# daw-activate: substitúe a distribución doutro paquete e borra todo o seu contido.
+$Reinstall = $false
+$extraArgs = @()
+
+$rawArgs = @($args)
+$i = 0
+while ($i -lt $rawArgs.Count) {
+    $raw = $rawArgs[$i]
+    $a = [string]$raw
+    $name = $a.ToLowerInvariant()
+    $inlineVal = $null
+    $hasColon = $false
+    if ($a -match '^(-[A-Za-z]+):(.*)$') {
+        $name = $Matches[1].ToLowerInvariant()
+        $hasColon = $true
+        if ($Matches[2].Length -gt 0) { $inlineVal = $Matches[2] }
+    }
+    if ($Action -eq 'laravel-new' -and $name -notin @('-distribution', '-projectpath', '-linuxuser')) {
+        $extraArgs = @($rawArgs[$i..($rawArgs.Count - 1)] | ForEach-Object { [string]$_ })
+        break
+    }
+    $readNext = {
+        if ($null -ne $inlineVal) { return $inlineVal }
+        $script:i++
+        if ($script:i -lt $rawArgs.Count) { return $rawArgs[$script:i] }
+        return $null
+    }
+    $readSwitch = {
+        if (-not $hasColon) { return $true }
+        $v = & $readNext
+        if ($v -is [bool]) { return $v }
+        return ([string]$v -notin @('0', 'false', '$false', ''))
+    }
+    switch ($name) {
+        '-action'           { $v = & $readNext; if ($null -ne $v) { $Action = [string]$v } }
+        '-distribution'     { $v = & $readNext; if ($null -ne $v) { $Distribution = [string]$v } }
+        '-projectpath'      { $v = & $readNext; if ($null -ne $v) { $ProjectPath = [string]$v } }
+        '-linuxuser'        { $v = & $readNext; if ($null -ne $v) { $LinuxUser = [string]$v } }
+        '-packagedirectory' { $v = & $readNext; if ($null -ne $v) { $PackageDirectory = [string]$v } }
+        '-open'             { $Open = & $readSwitch }
+        '-local'            { $Local = & $readSwitch }
+        '-container'        { $Container = & $readSwitch }
+        '-skipvscode'       { $SkipVSCode = & $readSwitch }
+        '-reinstall'        { $Reinstall = & $readSwitch }
+        default {
+            if ($i -eq 0 -and -not $a.StartsWith('-')) { $Action = $a }
+            else { $extraArgs += $a }
+        }
+    }
+    $i++
+}
+if ($LinuxUser -and $LinuxUser -notmatch '^[a-z_][a-z0-9_-]*$') {
+    throw "Invalid LinuxUser: $LinuxUser"
+}
 
 $ErrorActionPreference = 'Stop'
 # Ruta literal: a variable ProgramData non existe fóra de Windows (probas en Linux).
@@ -217,11 +269,12 @@ if ($env:USERPROFILE -and -not $env:DAW_SKIP_LAUNCHER_REPAIR -and (Test-Path -Li
     catch { Write-Warning "Could not restore the missing daw-* launchers: $($_.Exception.Message)" }
 }
 
+$dawAction = $null
 switch ($Action.ToLowerInvariant()) {
     { $_ -in 'help', '--help' } {
         Write-Output 'Usage: daw-start | daw-start-all | daw-start-db | daw-start-frontend | daw-start-doc'
         Write-Output '       daw-stop | daw-stop-all | daw-stop-doc | daw-status | daw-logs | daw-code'
-        Write-Output '       daw-shell | daw-wsl-shell | daw-web-root [-Open] | daw-activate | daw-help'
+        Write-Output '       daw-shell | daw-wsl-shell | daw-laravel-new | daw-web-root [-Open] | daw-activate | daw-help'
         Write-Output '  daw-activate: install or update the classroom setup from its deployed package.'
         Write-Output '                -Reinstall replaces a distribution from another package and deletes all its files.'
         Write-Output '  daw-start: start only the backend (PHP and Apache) without starting dependencies.'
@@ -240,6 +293,7 @@ switch ($Action.ToLowerInvariant()) {
         Write-Output '  daw-shell: open Bash in the backend (Apache and PHP) as user ad.'
         Write-Output '  daw-web-shell: alias for daw-shell.'
         Write-Output '  daw-wsl-shell: open the WSL distribution at your home (html, data, angular) or project, without starting Docker.'
+        Write-Output '  daw-laravel-new: create a Laravel project inside backend (--css, --db, --api).'
         Write-Output '  daw-code: open the project directly in VS Code.'
         Write-Output '  daw-code -Container: open the project directly in its PHP Dev Container.'
         Write-Output '  daw-code -Local: edit in Windows without VS Code Server.'
@@ -341,6 +395,7 @@ switch ($Action.ToLowerInvariant()) {
     { $_ -in 'start', 'start-all', 'start-db', 'start-doc', 'stop', 'stop-all', 'stop-doc', 'status', 'logs' } { $dawAction = $_ }
     { $_ -in 'start-frontend', 'start-angular' } { $dawAction = 'start-frontend' }
     'shell' { $dawAction = 'web-shell' }
+    'laravel-new' { $dawAction = 'laravel-new' }
     { $_ -in 'web-root', 'www' } { }
     default { Write-Error "Unknown command: $Action. Use: daw-help"; exit 2 }
 }
@@ -352,8 +407,11 @@ if ($ProjectPath.StartsWith('/')) {
     throw "compose.yaml was not found in $ProjectPath"
 }
 # systemd pode estar rematando o arranque de Docker cando WSL acaba de abrir.
-& wsl.exe @wslArgs --exec bash -c 'for i in {1..30}; do docker info >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1'
-if ($LASTEXITCODE -ne 0) { throw 'Docker did not start in WSL. Ask the teacher to check the Docker service.' }
+$skipDockerWait = $dawAction -eq 'laravel-new' -and ($extraArgs.Count -eq 0 -or ($extraArgs.Count -eq 1 -and $extraArgs[0] -in @('-h', '--help')))
+if (-not $skipDockerWait) {
+    & wsl.exe @wslArgs --exec bash -c 'for i in {1..30}; do docker info >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1'
+    if ($LASTEXITCODE -ne 0) { throw 'Docker did not start in WSL. Ask the teacher to check the Docker service.' }
+}
 if ($Action -in 'web-root', 'www') {
     $previousEncoding = [Console]::OutputEncoding
     try {
@@ -419,7 +477,7 @@ if ($dawAction -eq 'start-doc') {
 # scripts/daw.sh decide como arrancar cada servizo (por exemplo, non recrea un Dev Container
 # aberto) e migra a .env e os servizos anteriores: a mesma lóxica en Linux e en Windows.
 # DAW_SKIP_SSH_SETUP: a chave de Angular é a da conta de Windows, que xa se copiou.
-& wsl.exe @wslArgs --cd $ProjectPath --exec env DAW_SKIP_SSH_SETUP=1 bash scripts/daw.sh $dawAction
+& wsl.exe @wslArgs --cd $ProjectPath --exec env DAW_SKIP_SSH_SETUP=1 bash scripts/daw.sh $dawAction @extraArgs
 $composeExitCode = $LASTEXITCODE
 if ($composeExitCode -eq 2 -and $dawAction -eq 'start-frontend') {
     # Un proxecto anterior ao 27-11-2026, sen UpdateProject: o servizo chamábase angular.

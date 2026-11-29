@@ -148,8 +148,8 @@ rename_old_images() {
 }
 
 # Fonte única da lista de ordes daw-* (sen táboas asociativas, compatible con Bash 3.2 de macOS).
-LINUX_COMMANDS='daw daw-start daw-star daw-start-all daw-start-db daw-start-frontend daw-start-angular daw-start-doc daw-code daw-web-root daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-shell daw-shell daw-publicar daw-help'
-MODEL_COMMANDS='daw daw-start daw-star daw-start-all daw-start-db daw-start-doc daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-root daw-web-shell daw-shell daw-help'
+LINUX_COMMANDS='daw daw-start daw-star daw-start-all daw-start-db daw-start-frontend daw-start-angular daw-start-doc daw-code daw-web-root daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-shell daw-shell daw-laravel-new daw-publicar daw-help'
+MODEL_COMMANDS='daw daw-start daw-star daw-start-all daw-start-db daw-start-doc daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-root daw-web-shell daw-shell daw-laravel-new daw-help'
 
 list_commands() {
     local mode=${1:-linux} list cmds
@@ -217,7 +217,7 @@ show_help() {
     cat << 'EOF'
 Uso: daw-start | daw-start-all | daw-start-db | daw-start-frontend | daw-start-doc
      daw-code | daw-web-root | daw-stop | daw-stop-all | daw-stop-doc
-     daw-status | daw-logs | daw-shell | daw-publicar | daw-help
+     daw-status | daw-logs | daw-shell | daw-laravel-new | daw-publicar | daw-help
 
 Comandos dispoñibles:
   daw-start      Arranca só o backend: PHP 8.6, Apache, Xdebug e acceso con daw-shell.
@@ -238,6 +238,7 @@ Comandos dispoñibles:
   daw-logs       Mostra e segue as últimas liñas de logs dos contedores (Ctrl+C para saír).
   daw-shell      Abre Bash no backend (Apache e PHP) co usuario ad.
   daw-web-shell  Alias de daw-shell.
+  daw-laravel-new  Crea un proxecto Laravel en backend (--css, --db, --api).
   daw-publicar   Publica o código e as solucións de DWCS na raíz web (www/U3/A4/code...).
   daw-help       Mostra esta axuda.
 
@@ -266,6 +267,7 @@ case "$PROG_NAME" in
     daw-status)         ACTION="status" ;;
     daw-logs)           ACTION="logs" ;;
     daw-web-shell|daw-shell|daw-bash) ACTION="web-shell" ;;
+    daw-laravel-new)    ACTION="laravel-new" ;;
     daw-publicar)       ACTION="publicar" ;;
     daw-help)           ACTION="help" ;;
     daw|daw.sh)
@@ -419,6 +421,10 @@ case "$ACTION" in
         docker compose "${COMPOSE_ARGS[@]}" exec -u ad backend bash "$@"
         ;;
     laravel-new)
+        if [[ $# -eq 0 ]]; then
+            bash "$SCRIPT_DIR/laravel-new.sh" --help >&2
+            exit 2
+        fi
         if [[ $# -eq 1 && ( $1 == -h || $1 == --help ) ]]; then
             bash "$SCRIPT_DIR/laravel-new.sh" --help
             exit 0
@@ -427,7 +433,7 @@ case "$ACTION" in
             echo 'Erro: backend-c non está en marcha. Arráncao antes con daw-start (ou daw-start-db para MariaDB).' >&2
             exit 1
         fi
-        docker compose "${COMPOSE_ARGS[@]}" exec -u ad backend bash /usr/local/bin/daw-laravel-new "$@"
+        docker compose "${COMPOSE_ARGS[@]}" exec -T -u ad backend bash /usr/local/bin/daw-laravel-new "$@"
         ;;
     check|comprobar)
         "$PROJECT_DIR/scripts/check.sh" "$@"

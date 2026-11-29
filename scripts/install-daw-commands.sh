@@ -123,6 +123,7 @@ fi
 chmod +x "$DAW_SH" "$SCRIPT_DIR/setup-angular.sh"
 [[ -f "$SCRIPT_DIR/check.sh" ]] && chmod +x "$SCRIPT_DIR/check.sh"
 [[ -f "$SCRIPT_DIR/install-linux.sh" ]] && chmod +x "$SCRIPT_DIR/install-linux.sh"
+[[ -f "$SCRIPT_DIR/laravel-new.sh" ]] && chmod +x "$SCRIPT_DIR/laravel-new.sh"
 
 COMMANDS=()
 while IFS= read -r cmd; do

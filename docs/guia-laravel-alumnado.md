@@ -22,24 +22,25 @@ proxectos Laravel (13 ou 14) listos para traballar na aula e na casa, tanto en
 
 ## Crear e executar un proxecto
 
-Dentro do terminal do contedor (`daw-shell` ou Dev Container):
+Podes executar `daw-laravel-new` (con autocompletado por `Tab`) tanto desde o
+terminal do equipo (Linux, macOS ou Windows PowerShell/CMD) como dentro de
+`daw-shell` ou do Dev Container, e despois arrancar o servidor dentro do
+contedor:
 
 ```bash
-daw-laravel-new U6/tenda
-cd U6/tenda
-php artisan serve --host=0.0.0.0
+daw-laravel-new U6/tenda            # desde o equipo ou o contedor
+cd U6/tenda                         # en daw-shell ou Dev Container
+php artisan serve --host=0.0.0.0    # http://localhost:8000/
 ```
 
 `daw-laravel-new` descarga Laravel con Composer (require conexión a Internet na
-creación do proxecto) e configura o proxecto automaticamente. Cando `artisan
-serve` arranque, abre <http://localhost:8000/> no navegador.
+creación do proxecto) e créao na raíz web (`U6/tenda`).
 
 ::: note
 
-`--host=0.0.0.0` é necesario: sen el, o servidor só escoita dentro do contedor e
-o navegador do equipo non chega a <http://localhost:8000/>. Tamén podes crear o
-proxecto directamente desde o terminal do equipo en Linux con `daw laravel-new
-U6/tenda`.
+`--host=0.0.0.0` é necesario para chegar a <http://localhost:8000/> desde o
+navegador do equipo. Desde o terminal do equipo, a ruta (`U6/tenda`) é sempre
+relativa á raíz web (`/var/www/html`).
 
 :::
 
@@ -179,10 +180,10 @@ hurl tests/hurl/produtos.hurl
 - **Con `--css tailwind`, os estilos non se actualizan en quente.** Arranca Vite
   nun segundo terminal do contedor con `npm run dev -- --host 0.0.0.0` (porto
   `5173`). O ficheiro `vite.config.js` xa vén preparado para Docker.
-- **`daw-laravel-new: command not found`.** Estás no terminal do equipo en vez
-  do contedor: entra primeiro con `daw-shell` (ou usa `daw laravel-new` en
-  Linux). Se segue sen aparecer tras actualizar DAW Dev, recrea o contedor con
-  `daw-stop && daw-start`.
+- **`daw-laravel-new` non se atopa.** No terminal do equipo, abre unha xanela
+  nova (en Linux executa `./scripts/install-daw-commands.sh`; na aula de
+  Windows executa calquera orde `daw-*` ou **Activar DAW Dev**). Dentro de
+  `daw-shell`, recrea o contedor con `daw-stop && daw-start`.
 - **Erro de CORS desde Angular (`:4200`).** Verifica que creaches o proxecto con
   `--api` (ou executa `php artisan config:publish cors`) e revisa
   `CORS_ALLOWED_ORIGINS` no `.env` do proxecto Laravel.

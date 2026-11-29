@@ -3,8 +3,8 @@
 # intercambiables (pico, bootstrap, tailwind, none), base de datos (sqlite ou
 # mariadb) e configuración opcional de API REST con CORS para Angular (:4200).
 #
-# Execútase normalmente dentro do contedor backend (`daw-shell` ou Dev Container)
-# como `daw-laravel-new`, ou desde o equipo anfitrión vía `daw laravel-new`.
+# Execútase como `daw-laravel-new` tanto desde o terminal do equipo (Linux,
+# macOS ou Windows PowerShell/CMD) como dentro de `daw-shell` ou do Dev Container.
 set -euo pipefail
 
 PICO_VERSION='2.1.1'
