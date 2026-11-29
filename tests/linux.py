@@ -151,6 +151,17 @@ def test_install_daw_commands(base):
     check('install-daw-commands.sh installs daw-publicar symlink when no personal script exists',
           personal_pub.is_symlink() and os.path.realpath(personal_pub) == os.path.realpath(repo / 'scripts/daw.sh'))
 
+    # 6. macOS (Darwin) creates ~/.zshrc if absent so ~/.local/bin is added to PATH on fresh Macs
+    mac_home = base / 'install-mac-home'
+    mac_home.mkdir()
+    mac_env = dict(os.environ, HOME=str(mac_home), DAW_OS='Darwin')
+    run('bash', str(repo / 'scripts/install-daw-commands.sh'), env=mac_env)
+    mac_zshrc = mac_home / '.zshrc'
+    check('install-daw-commands.sh creates ~/.zshrc on macOS when missing',
+          mac_zshrc.is_file() and '# >>> DAW DEV LINUX >>>' in mac_zshrc.read_text(encoding='utf-8')
+          and not (mac_home / '.bashrc').exists(),
+          (mac_zshrc.exists(), mac_zshrc.read_text(encoding='utf-8') if mac_zshrc.exists() else ''))
+
 
 def test_setup_angular(base):
     proj = base / 'angular-proj'
@@ -297,6 +308,18 @@ def test_install_linux(base):
           and (home_fb / 'Documents/daw/data/README.txt').is_file()
           and not (home_fb / 'html').exists()
           and not (home_fb / 'daw').exists())
+
+    # macOS (Darwin): omit host USER_UID/USER_GID (501:20) so prebuilt arm64 image works without local builds
+    proj_mac = base / 'linux-install/daw-dev-mac'
+    home_mac = base / 'linux-install/home-mac'
+    copy_repo(proj_mac)
+    env_mac = dict(os.environ, HOME=str(home_mac), DAW_OS='Darwin')
+    run('bash', str(proj_mac / 'scripts/install-linux.sh'), '--no-commands', env=env_mac)
+    mac_env_text = (proj_mac / '.env').read_text(encoding='utf-8')
+    check('install-linux.sh omits USER_UID/USER_GID on macOS and uses ~/Documents/daw/{html,data}',
+          'USER_UID=' not in mac_env_text and 'USER_GID=' not in mac_env_text
+          and f'WWW_DIR={(home_mac / "Documents/daw/html").resolve()}' in mac_env_text,
+          mac_env_text)
 
 
 def test_doc_fallback_and_pinned_aliases(base):
@@ -547,6 +570,26 @@ def test_helpers_and_keepalive(base):
           '/tmp/daw-dev-keep-alive.lock' not in keep
           and 'XDG_RUNTIME_DIR' in keep
           and '--profile frontend --profile doc' in keep)
+
+    # Portable migrar-env (no GNU sed -i): updates legacy password and removes legacy image var
+    mig_proj = base / 'migrar-env-proj'
+    copy_repo(mig_proj)
+    mig_env = mig_proj / '.env'
+    mig_env.write_text('DB_PASSWORD=abc123.\nDB_ROOT_PASSWORD=abc123.\nDAW_DEV_IMAGE=ghcr.io/miguelfm/dwcs-php\nKEEP=1\n', encoding='utf-8')
+    mig_env.chmod(0o600)
+    run('bash', str(mig_proj / 'scripts/daw.sh'), 'migrar-env')
+    migrated = mig_env.read_text(encoding='utf-8')
+    backups = list(mig_proj.glob('.env.daw-backup-*'))
+    check('daw.sh migrar-env updates legacy password and removes DAW_DEV_IMAGE portably',
+          'DB_PASSWORD=abc123..' in migrated and 'DB_ROOT_PASSWORD=abc123..' in migrated
+          and 'DAW_DEV_IMAGE=' not in migrated and 'KEEP=1' in migrated
+          and len(backups) == 1,
+          (migrated, backups))
+
+    vs_settings = (repo / '.vscode/settings.json').read_text(encoding='utf-8')
+    check('.vscode/settings.json defines terminal profile for macOS (osx) alongside Windows and Linux',
+          'terminal.integrated.profiles.osx' in vs_settings
+          and 'terminal.integrated.defaultProfile.osx' in vs_settings)
 
 
 def test_compose_and_dockerfile():

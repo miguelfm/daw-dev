@@ -35,5 +35,18 @@
             "icon": "server-process"
         }
     },
-    "terminal.integrated.defaultProfile.linux": "Contedor DAW Dev"
+    "terminal.integrated.defaultProfile.linux": "Contedor DAW Dev",
+
+    // Perfil para abrir o contedor cando se usa VS Code en macOS sen Dev Containers
+    "terminal.integrated.profiles.osx": {
+        "Contedor DAW Dev": {
+            "path": "/bin/zsh",
+            "args": [
+                "-lc",
+                "if [ -f /.dockerenv ]; then exec /bin/bash; else exec docker exec -it -u ad backend-c bash; fi"
+            ],
+            "icon": "server-process"
+        }
+    },
+    "terminal.integrated.defaultProfile.osx": "Contedor DAW Dev"
 }

@@ -26,10 +26,11 @@ for opcion in "$@"; do
     esac
 done
 
-LOG=$(mktemp -t daw-dev-check.XXXXXX.log)
+LOG=$(mktemp "${TMPDIR:-/tmp}/daw-dev-check.XXXXXX")
 ESCOITA=""
 WWW=""
 PROBA=".comprobar-$$"
+OS_NAME=$(uname -s)
 cleanup() {
     rm -f -- "$LOG"
     [[ -n $ESCOITA ]] && rm -f -- "$ESCOITA"
@@ -46,7 +47,12 @@ seccion() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 estado() { curl -sk "${1%/}/index.php" | sed -n '/<table>/,/<\/table>/p' | sed 's/<[^>]*>/ /g' | tr -s ' \n' | grep -v '^ *$' | paste - - -; }
 
 seccion "Sistema"
-. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-?} · kernel $(uname -r)"
+if [[ $OS_NAME == Darwin ]]; then
+    echo "$(sw_vers -productName 2>/dev/null || echo macOS) $(sw_vers -productVersion 2>/dev/null || true) · $(uname -m)"
+elif [[ -r /etc/os-release ]]; then
+    # shellcheck source=/dev/null
+    . /etc/os-release && echo "${PRETTY_NAME:-?} · kernel $(uname -r)"
+fi
 grep -qi microsoft /proc/version 2>/dev/null && echo "WSL2 detectado"
 echo "Usuario: $(id -un) (uid $(id -u))"
 docker version --format 'Docker Engine {{.Server.Version}}' 2>/dev/null || { fallo "Docker non responde"; exit 1; }
@@ -124,7 +130,11 @@ fi
 seccion "Ficheiros e permisos"
 echo '<?php file_put_contents(__DIR__ . "/'"$PROBA"'.txt", "x"); echo "v1";' > "$WWW/$PROBA.php"
 if [ "$(curl -s "$WEB/$PROBA.php")" = v1 ] && [ -f "$WWW/$PROBA.txt" ]; then
-    dono=$(stat -c %u "$WWW/$PROBA.txt")
+    if [[ $OS_NAME == Darwin ]]; then
+        dono=$(stat -f %u "$WWW/$PROBA.txt")
+    else
+        dono=$(stat -c %u "$WWW/$PROBA.txt")
+    fi
     if [ "$dono" = "$(id -u)" ]; then
         ok "os ficheiros que crea PHP son de $(id -un)"
     else
@@ -133,13 +143,13 @@ if [ "$(curl -s "$WEB/$PROBA.php")" = v1 ] && [ -f "$WWW/$PROBA.txt" ]; then
 else
     fallo "PHP non executa ficheiros novos de www/"
 fi
-sed -i 's/v1/v2/' "$WWW/$PROBA.php"
+echo '<?php file_put_contents(__DIR__ . "/'"$PROBA"'.txt", "x"); echo "v2";' > "$WWW/$PROBA.php"
 if [ "$(curl -s "$WEB/$PROBA.php")" = v2 ]; then ok "os cambios vense ao momento (OPcache)"; else fallo "os cambios non se ven ao recargar"; fi
 
 seccion "Xdebug"
 # Simula VS Code escoitando no porto 9003 deste equipo (en WSL2: dentro de Debian) ou, nun
 # Dev Container, dentro do contedor, onde Xdebug conecta (client_host=localhost)
-ESCOITA=$(mktemp -t daw-dev-xdebug.XXXXXX)
+ESCOITA=$(mktemp "${TMPDIR:-/tmp}/daw-dev-xdebug.XXXXXX")
 ESCOITA_PHP='
     $s = @stream_socket_server("tcp://0.0.0.0:9003");
     if (!$s) { echo "OCUPADO"; exit; }
@@ -147,6 +157,22 @@ ESCOITA_PHP='
     echo $c ? fread($c, 4096) : "SEN_CONEXION";'
 if [[ -n $DEVCONTAINER ]]; then
     docker compose exec -T backend php -n -r "$ESCOITA_PHP" > "$ESCOITA" 2>&1 &
+elif [[ $OS_NAME == Darwin ]] && command -v python3 >/dev/null 2>&1; then
+    python3 -c '
+import socket
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+try:
+    s.bind(("0.0.0.0", 9003))
+except OSError:
+    print("OCUPADO"); raise SystemExit(0)
+s.listen(1); s.settimeout(15)
+try:
+    c, _ = s.accept(); c.settimeout(5)
+    print(c.recv(4096).decode("utf-8", "replace"))
+except OSError:
+    print("SEN_CONEXION")
+' > "$ESCOITA" 2>&1 &
 else
     docker run --rm --network host --entrypoint php "$IMAXE" -n -r "$ESCOITA_PHP" > "$ESCOITA" 2>&1 &
 fi

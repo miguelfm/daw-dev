@@ -2,8 +2,8 @@
 
 DAW Dev é a contorna de desenvolvemento con contedores Docker para o ciclo de
 DAW. Funciona tanto nos equipos da aula (na túa conta de Windows, con WSL2 e
-sen permisos de administración) como no teu equipo persoal en **Linux** ou en
-**Windows 11**.
+sen permisos de administración) como no teu equipo persoal en **Linux**,
+**Windows 11** ou **macOS** (Apple Silicon).
 
 En todos os sistemas ofrece os mesmos servizos: `backend` (Apache, PHP 8.6,
 Composer e Xdebug), `db` (MariaDB) e `db-admin` (phpMyAdmin) para DWCS,
@@ -52,6 +52,25 @@ datos en `~/Documents/daw/data`, o Dev Container, `.env` e as ordes `daw-*` en
 ou usar directamente `www/` dentro do repositorio seguindo o [README][instalacion-linux].
 Ao rematar, abre un terminal novo para ter dispoñibles as ordes `daw-*`.
 
+### Na casa (macOS con Apple Silicon)
+
+Soportado en Mac con procesador **Apple Silicon** (M1 ou posterior) e macOS
+recente. Precisas **Docker Desktop** ou **OrbStack** en marcha e as ferramentas
+de liña de ordes de Xcode (`xcode-select --install`, que inclúen `git` e
+`python3`). A posta en marcha é a mesma ca en Linux:
+
+```bash
+git clone https://github.com/miguelfm/daw-dev.git
+cd daw-dev
+./scripts/install-linux.sh
+```
+
+O instalador crea `~/Documents/daw/{html,data}`, configura o Dev Container e
+engade as ordes `daw-*` ao teu `~/.zshrc`. Abre un terminal novo ao rematar.
+Ten en conta que o sistema de ficheiros de macOS non distingue maiúsculas e
+minúsculas por defecto, mentres que Linux e Apache na aula si: respecta sempre
+o nome exacto dos ficheiros en `require`, `use` e URLs.
+
 ### Na casa (Windows 11)
 
 Segue a [guía de instalación manual con Debian e WSL2][instalacion-windows].
@@ -61,7 +80,7 @@ directorio web local (`daw-web-root` indica sempre a ruta activa).
 
 ### Comprobar o primeiro arranque
 
-Nun terminal (Bash, Zsh ou Fish en Linux; PowerShell ou CMD en Windows):
+Nun terminal (Bash, Zsh ou Fish en Linux/macOS; PowerShell ou CMD en Windows):
 
 1. Executa `daw-start-all` e agarda a que remate. No primeiro arranque,
    MariaDB tarda un pouco en preparar a base de datos.
@@ -75,7 +94,7 @@ Nun terminal (Bash, Zsh ou Fish en Linux; PowerShell ou CMD en Windows):
 Dentro dos contedores as rutas son sempre iguais na aula e na casa. No equipo
 anfitrión dependen do tipo de instalación:
 
-| Contido | Dentro do contedor | Na aula (Windows / WSL2) | En Linux (`install-linux.sh`) |
+| Contido | Dentro do contedor | Na aula (Windows / WSL2) | En Linux / macOS (`install-linux.sh`) |
 |---|---|---|---|
 | Código web | `/var/www/html` e `/home/ad/html` | `\\wsl.localhost\linux\home\ad\html` | `~/Documents/daw/html` |
 | Datos fóra da web | `/home/ad/data` | `\\wsl.localhost\linux\home\ad\data` | `~/Documents/daw/data` |

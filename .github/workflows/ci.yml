@@ -42,11 +42,21 @@ jobs:
         if: failure()
         run: docker compose logs --tail 100
 
-  publicar:
-    name: Publicar imaxe
+  publicar-arch:
+    name: Construír PHP (${{ matrix.arch }})
     needs: probas
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
@@ -67,26 +77,105 @@ jobs:
             org.opencontainers.image.title=daw-php
             org.opencontainers.image.description=Contorna PHP ${{ env.PHP_VERSION }} (Apache) para desenvolvemento web en DAW
 
-      # Imaxe co UID/GID 1000, o habitual no primeiro usuario de Linux e de WSL
+      # Imaxe co UID/GID 1000, probada nativamente en amd64 e arm64 (Apple Silicon)
       - uses: docker/build-push-action@v7
         with:
           context: .
-          push: true
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: daw-php-check:${{ matrix.arch }}
           build-args: |
             PHP_VERSION=${{ env.PHP_VERSION }}
-          # daw-php:8.6 é o nome actual. dwcs-php:8.6-ad e daw-dev:8.6-ad, os anteriores, para os
-          # paquetes e proxectos que aínda os nomean.
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/daw-php:${{ env.PHP_VERSION }}
-            ghcr.io/${{ github.repository_owner }}/dwcs-php:${{ env.PHP_VERSION }}-ad
-            ghcr.io/${{ github.repository }}:${{ env.PHP_VERSION }}-ad
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=php-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=php-${{ matrix.arch }}
 
-  angular:
-    name: Imaxe Angular (DWCC)
+      - name: Comprobar a imaxe nativa (${{ matrix.arch }})
+        run: |
+          docker run --rm --entrypoint sh "daw-php-check:${{ matrix.arch }}" -ec '
+            test "$(php -r "echo PHP_MAJOR_VERSION, \".\", PHP_MINOR_VERSION;")" = "'"$PHP_VERSION"'"
+            php -r "exit(str_starts_with((string) phpversion(\"xdebug\"), \"3.6.\") && mb_strlen(\"ñá\") === 2 && extension_loaded(\"pcntl\") ? 0 : 1);"
+            node -v && npm -v && sqlite3 --version && hurl --version && id ad
+          '
+
+      # daw-php:8.6 é o nome actual; dwcs-php e daw-dev consérvanse para proxectos anteriores.
+      - id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          provenance: false
+          build-args: |
+            PHP_VERSION=${{ env.PHP_VERSION }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: |
+            type=image,"name=ghcr.io/${{ github.repository_owner }}/daw-php,ghcr.io/${{ github.repository_owner }}/dwcs-php,ghcr.io/${{ github.repository }}",push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=php-${{ matrix.arch }}
+
+      - name: Gardar digest
+        run: |
+          mkdir -p /tmp/digests
+          printf '%s\n' "${{ steps.push.outputs.digest }}" > "/tmp/digests/${{ matrix.arch }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-php-${{ matrix.arch }}
+          path: /tmp/digests/${{ matrix.arch }}
+          retention-days: 1
+
+  publicar:
+    name: Publicar imaxe PHP (multi-arch)
+    needs: publicar-arch
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digests-php-*
+          merge-multiple: true
+          path: /tmp/digests
+
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Crear manifestos multiarquitectura (amd64 + arm64)
+        run: |
+          amd64=$(cat /tmp/digests/amd64)
+          arm64=$(cat /tmp/digests/arm64)
+          docker buildx imagetools create \
+            -t "ghcr.io/${{ github.repository_owner }}/daw-php:${{ env.PHP_VERSION }}" \
+            "ghcr.io/${{ github.repository_owner }}/daw-php@${amd64}" \
+            "ghcr.io/${{ github.repository_owner }}/daw-php@${arm64}"
+          docker buildx imagetools create \
+            -t "ghcr.io/${{ github.repository_owner }}/dwcs-php:${{ env.PHP_VERSION }}-ad" \
+            "ghcr.io/${{ github.repository_owner }}/dwcs-php@${amd64}" \
+            "ghcr.io/${{ github.repository_owner }}/dwcs-php@${arm64}"
+          docker buildx imagetools create \
+            -t "ghcr.io/${{ github.repository }}:${{ env.PHP_VERSION }}-ad" \
+            "ghcr.io/${{ github.repository }}@${amd64}" \
+            "ghcr.io/${{ github.repository }}@${arm64}"
+          docker buildx imagetools inspect "ghcr.io/${{ github.repository_owner }}/daw-php:${{ env.PHP_VERSION }}"
+
+  angular-arch:
+    name: Imaxe Angular (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
@@ -100,28 +189,83 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Node.js 26, Angular CLI 22 e servidor SSH; nas PR só se constrúe e proba
+      # Node.js 26, Angular CLI 22 e servidor SSH; nas PR só se constrúe e proba en amd64 e arm64
       - uses: docker/build-push-action@v7
         with:
           context: docker/angular
+          platforms: ${{ matrix.platform }}
           load: true
-          # daw-angular:22 é o nome actual; dwcc-angular:22, o anterior.
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/daw-angular:22
-            ghcr.io/${{ github.repository_owner }}/dwcc-angular:22
+          tags: daw-angular-check:${{ matrix.arch }}
           labels: |
             org.opencontainers.image.title=daw-angular
             org.opencontainers.image.description=Node.js e Angular CLI con SSH para DWCC en DAW Dev
-          cache-from: type=gha,scope=angular
-          cache-to: type=gha,mode=max,scope=angular
+          cache-from: type=gha,scope=angular-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=angular-${{ matrix.arch }}
 
-      - name: Comprobar Node, Angular CLI e sshd
+      - name: Comprobar Node, Angular CLI e sshd (${{ matrix.arch }})
         run: |
-          docker run --rm --entrypoint sh ghcr.io/${{ github.repository_owner }}/daw-angular:22 \
+          docker run --rm --entrypoint sh "daw-angular-check:${{ matrix.arch }}" \
             -c 'node --version && ng version | grep -q "Angular CLI" && test -x /usr/sbin/sshd && id node'
 
-      - name: Publicar
+      - id: push
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v7
+        with:
+          context: docker/angular
+          platforms: ${{ matrix.platform }}
+          provenance: false
+          labels: |
+            org.opencontainers.image.title=daw-angular
+            org.opencontainers.image.description=Node.js e Angular CLI con SSH para DWCC en DAW Dev
+          outputs: |
+            type=image,"name=ghcr.io/${{ github.repository_owner }}/daw-angular,ghcr.io/${{ github.repository_owner }}/dwcc-angular",push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=angular-${{ matrix.arch }}
+
+      - name: Gardar digest
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
-          docker push ghcr.io/${{ github.repository_owner }}/daw-angular:22
-          docker push ghcr.io/${{ github.repository_owner }}/dwcc-angular:22
+          mkdir -p /tmp/digests
+          printf '%s\n' "${{ steps.push.outputs.digest }}" > "/tmp/digests/${{ matrix.arch }}"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: digests-angular-${{ matrix.arch }}
+          path: /tmp/digests/${{ matrix.arch }}
+          retention-days: 1
+
+  angular:
+    name: Publicar imaxe Angular (multi-arch)
+    needs: angular-arch
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digests-angular-*
+          merge-multiple: true
+          path: /tmp/digests
+
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Crear manifestos multiarquitectura (amd64 + arm64)
+        run: |
+          amd64=$(cat /tmp/digests/amd64)
+          arm64=$(cat /tmp/digests/arm64)
+          docker buildx imagetools create \
+            -t "ghcr.io/${{ github.repository_owner }}/daw-angular:22" \
+            "ghcr.io/${{ github.repository_owner }}/daw-angular@${amd64}" \
+            "ghcr.io/${{ github.repository_owner }}/daw-angular@${arm64}"
+          docker buildx imagetools create \
+            -t "ghcr.io/${{ github.repository_owner }}/dwcc-angular:22" \
+            "ghcr.io/${{ github.repository_owner }}/dwcc-angular@${amd64}" \
+            "ghcr.io/${{ github.repository_owner }}/dwcc-angular@${arm64}"
+          docker buildx imagetools inspect "ghcr.io/${{ github.repository_owner }}/daw-angular:22"

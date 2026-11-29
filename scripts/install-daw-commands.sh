@@ -45,12 +45,13 @@ update_shell_configs() {
     shift
     python3 - "$mode" "$BIN_DIR" "$@" <<'CONFIG'
 from pathlib import Path
-import re, sys
+import os, re, sys
 
 mode = sys.argv[1]
 bin_dir = sys.argv[2]
 names = [n for n in sys.argv[3:] if n.startswith('daw-')]
 home = Path.home()
+is_macos = sys.platform == 'darwin' or os.environ.get('DAW_OS') == 'Darwin'
 begin = '# >>> DAW DEV LINUX >>>'
 end = '# <<< DAW DEV LINUX <<<'
 block_re = re.compile(r'\n*' + re.escape(begin) + r'.*?' + re.escape(end) + r'\n?', re.S)
@@ -59,7 +60,10 @@ path_expr = '$HOME/.local/bin' if Path(bin_dir).resolve() == (home / '.local' / 
 for rc_name in ('.bashrc', '.zshrc'):
     p = home / rc_name
     if not p.exists():
-        continue
+        if mode == 'install' and rc_name == '.zshrc' and is_macos:
+            p.write_text('', encoding='utf-8')
+        else:
+            continue
     s = p.read_text(encoding='utf-8')
     if mode == 'install':
         if names:

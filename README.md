@@ -15,8 +15,9 @@ servidores nin bases de datos no equipo.
 
 ## Requisitos
 
-- **Guía de uso (aula e casa, Linux e Windows):** [Markdown](docs/guia-daw-dev.md) · [PDF](docs/guia-daw-dev.pdf).
+- **Guía de uso (aula e casa: Linux, Windows e macOS Apple Silicon):** [Markdown](docs/guia-daw-dev.md) · [PDF](docs/guia-daw-dev.pdf).
 - **Linux (Arch Linux, Debian, Ubuntu, Fedora...):** Docker Engine + plugin `compose`. O teu usuario debe pertencer ao grupo `docker` para executar sen `sudo` (ex. en Arch: `sudo pacman -S docker docker-compose`, `sudo systemctl enable --now docker.service`, `sudo usermod -aG docker $USER`).
+- **macOS (Apple Silicon M1–M4):** Docker Desktop ou OrbStack e Command Line Tools (`xcode-select --install`). As imaxes oficiais publícanse para `linux/amd64` e `linux/arm64`, e o instalador `./scripts/install-linux.sh` funciona igual ca en Linux (crea `~/Documents/daw/{html,data}` e actualiza `~/.zshrc`).
 - **Windows 11:** WSL2 con Debian e Docker Engine, sen Docker Desktop. Guías:
   [preparación dos equipos (administración)](docs/wsl2-administracion.md),
   [instalación e uso](docs/wsl2-alumnado.md) e
@@ -542,7 +543,7 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
 - **OPcache** está activo con `revalidate_freq=0` para que os cambios se vexan ao momento.
 - **Imaxes publicadas e CI:** GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) executa `scripts/check.sh`
   en cada cambio e en cada pull request. Se as probas pasan en `main`, publica
-  `ghcr.io/miguelfm/daw-php:8.6` e `ghcr.io/miguelfm/daw-angular:22`, públicas e sen login. Para os
+  `ghcr.io/miguelfm/daw-php:8.6` e `ghcr.io/miguelfm/daw-angular:22` en multiarquitectura (`linux/amd64` e `linux/arm64` para Apple Silicon), públicas e sen login. Para os
   paquetes e proxectos anteriores publica tamén os nomes de antes (`dwcs-php:8.6-ad`, `daw-dev:8.6-ad` e
   `dwcc-angular:22`). Nun fork, os paquetes novos de GHCR poden nacer privados: comproba a súa
   visibilidade. Tamén a reconstrúe cada luns para incorporar as actualizacións

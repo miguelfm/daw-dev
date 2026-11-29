@@ -29,7 +29,7 @@ fi
 # - Ata o 27-11-2026 a imaxe PHP era DAW_DEV_IMAGE=ghcr.io/miguelfm/dwcs-php; compose.yaml
 #   xa non le esa variable, e a liña do .env.example retírase para non confundir.
 migrar_env() {
-    local env=$PROJECT_DIR/.env copia
+    local env=$PROJECT_DIR/.env copia tmp
     [[ -f $env && ! -L $env ]] || return 0
     if grep -qE '^DAW_DEV_IMAGE=' "$env" && ! grep -qxF 'DAW_DEV_IMAGE=ghcr.io/miguelfm/dwcs-php' "$env"; then
         echo 'Aviso: o .env ten DAW_DEV_IMAGE, que xa non se usa: indica a imaxe con DAW_PHP_IMAGE (sen a etiqueta).' >&2
@@ -38,11 +38,21 @@ migrar_env() {
     copia="$env.daw-backup-$(date +%Y%m%d%H%M%S)-$$"
     cp -p "$env" "$copia"
     if grep -qE '^DB_(ROOT_)?PASSWORD=abc123\.$' "$env"; then
-        sed -i -E 's/^(DB_(ROOT_)?PASSWORD)=abc123\.$/\1=abc123../' "$env"
+        tmp=$(mktemp "${env}.XXXXXX")
+        awk '
+            /^DB_PASSWORD=abc123\.$/ { print "DB_PASSWORD=abc123.."; next }
+            /^DB_ROOT_PASSWORD=abc123\.$/ { print "DB_ROOT_PASSWORD=abc123.."; next }
+            { print }
+        ' "$env" > "$tmp"
+        chmod --reference="$copia" "$tmp" 2>/dev/null || chmod 600 "$tmp"
+        mv -f -- "$tmp" "$env"
         echo "O contrasinal de MariaDB do .env é agora abc123.. (copia do anterior en $copia)."
     fi
     if grep -qxF 'DAW_DEV_IMAGE=ghcr.io/miguelfm/dwcs-php' "$env"; then
-        sed -i '/^DAW_DEV_IMAGE=ghcr\.io\/miguelfm\/dwcs-php$/d' "$env"
+        tmp=$(mktemp "${env}.XXXXXX")
+        awk '$0 != "DAW_DEV_IMAGE=ghcr.io/miguelfm/dwcs-php" { print }' "$env" > "$tmp"
+        chmod --reference="$copia" "$tmp" 2>/dev/null || chmod 600 "$tmp"
+        mv -f -- "$tmp" "$env"
         echo "Retirouse do .env DAW_DEV_IMAGE, que xa non se usa (copia do anterior en $copia)."
     fi
 }
@@ -408,7 +418,12 @@ case "$ACTION" in
         if [[ -n $web && -f $web/.devcontainer/devcontainer.json ]]; then
             workspace=$web
         fi
-        code --new-window --profile 'DWCS - PHP' "$workspace" "$@"
+        code_bin=$(command -v code 2>/dev/null || true)
+        if [[ -z $code_bin && -x '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code' ]]; then
+            code_bin='/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code'
+        fi
+        [[ -n $code_bin ]] || { echo 'Erro: non se atopou VS Code (code).' >&2; exit 1; }
+        "$code_bin" --new-window --profile 'DWCS - PHP' "$workspace" "$@"
         ;;
     web-root)
         if ! command -v python3 >/dev/null; then

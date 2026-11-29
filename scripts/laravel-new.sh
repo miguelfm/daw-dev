@@ -54,7 +54,11 @@ warn() {
 }
 
 sha256_of() {
-    sha256sum < "$1" | awk '{print tolower($1)}'
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum < "$1" | awk '{print tolower($1)}'
+    else
+        shasum -a 256 < "$1" | awk '{print tolower($1)}'
+    fi
 }
 
 set_env_var() {

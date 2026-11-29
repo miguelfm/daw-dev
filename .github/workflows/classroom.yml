@@ -50,3 +50,11 @@ jobs:
           "$DEVCONTAINER_BIN" --version
           docker compose version
           python3 tests/devcontainer.py
+  macos-apple-silicon:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Python syntax check and macOS (Apple Silicon) script tests
+        run: |
+          python3 -m py_compile scripts/daw_helpers.py tests/*.py
+          python3 tests/linux.py

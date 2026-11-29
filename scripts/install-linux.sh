@@ -14,13 +14,14 @@
 # --force rexenera só os ficheiros de configuración derivados (compose.override.yaml, .devcontainer e .vscode).
 set -euo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+SCRIPT_DIR="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd -P -- "$SCRIPT_DIR/.." && pwd)"
 OVERLAY_DIR="$PROJECT_DIR/windows/classroom/overlay"
+OS_NAME="${DAW_OS:-$(uname -s)}"
 
 resolve_default_base_dir() {
     local docs=""
-    if command -v xdg-user-dir >/dev/null 2>&1; then
+    if [[ $OS_NAME != Darwin ]] && command -v xdg-user-dir >/dev/null 2>&1; then
         docs=$(xdg-user-dir DOCUMENTS 2>/dev/null || true)
     fi
     docs=${docs%/}
@@ -71,8 +72,8 @@ done
 [[ -d $OVERLAY_DIR ]] || { echo "Erro: falta o directorio de referencia $OVERLAY_DIR" >&2; exit 1; }
 
 mkdir -p "$HTML_DIR" "$DATA_DIR" "$HTML_DIR/.devcontainer" "$HTML_DIR/.vscode"
-HTML_DIR="$(cd -- "$HTML_DIR" && pwd)"
-DATA_DIR="$(cd -- "$DATA_DIR" && pwd)"
+HTML_DIR="$(cd -P -- "$HTML_DIR" && pwd)"
+DATA_DIR="$(cd -P -- "$DATA_DIR" && pwd)"
 
 copy_if_missing() {
     local src=$1 dst=$2
@@ -102,8 +103,10 @@ if [[ ! -e $ENV_FILE ]]; then
     umask 077
     {
         printf 'WWW_DIR=%s\n' "$HTML_DIR"
-        printf 'USER_UID=%s\n' "$(id -u)"
-        printf 'USER_GID=%s\n' "$(id -g)"
+        if [[ $OS_NAME != Darwin ]]; then
+            printf 'USER_UID=%s\n' "$(id -u)"
+            printf 'USER_GID=%s\n' "$(id -g)"
+        fi
         printf 'WEB_PORT=127.0.0.1:80\n'
         printf 'DB_PORT=127.0.0.1:3306\n'
         printf 'PMA_PORT=127.0.0.1:8081\n'
