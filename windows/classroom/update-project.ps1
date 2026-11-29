@@ -53,7 +53,7 @@ try{
     $status.ProjectMoved=Move-DawProjectDirectory $Distribution
     $result=Invoke-DawProjectOverlay $Distribution $PackageDirectory $manifest
     foreach($name in @('Created','Replaced','Unchanged','Kept','Backup')){$status[$name]=$result.$name}
-    $webChanged=@(@($result.Created)+@($result.Replaced)|Where-Object {$_ -in @('compose.yaml','compose.override.yaml') -or $_ -like 'docker/*' -or $_ -like '.devcontainer/*' -or $_ -like 'html/.devcontainer/*'})
+    $webChanged=@(@($result.Created)+@($result.Replaced)|Where-Object {$_ -in @('compose.yaml','compose.override.yaml') -or $_ -like 'docker/*' -or $_ -like '.devcontainer/*' -or $_ -like 'html/.devcontainer/*' -or $_ -eq 'scripts/laravel-new.sh'})
     if($Restart -or ($RestartIfChanged -and $webChanged.Count)){$status.Restarted=Restart-DawProjectWeb $Distribution}
     $status.Success=$true
     Write-Output "Proxecto $RequestId actualizado á revisión $($manifest.Revision)."

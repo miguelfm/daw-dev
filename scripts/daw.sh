@@ -242,7 +242,7 @@ Comandos dispoñibles:
   daw-help       Mostra esta axuda.
 
 Tamén podes invocar:
-  daw <start|start-all|start-db|start-frontend|start-doc|code|web-root|stop|stop-all|stop-doc|status|logs|shell|check|publicar|help> [argumentos...]
+  daw <start|start-all|start-db|start-frontend|start-doc|code|web-root|stop|stop-all|stop-doc|status|logs|shell|laravel-new|check|publicar|help> [argumentos...]
 
 Os contedores levan o nome do servizo con -c: backend-c, db-c, db-admin-c, frontend-c,
 doc-php-c, doc-web-c e doc-laravel-c (docker exec -it backend-c bash).
@@ -417,6 +417,17 @@ case "$ACTION" in
         ;;
     web-shell|shell|bash)
         docker compose "${COMPOSE_ARGS[@]}" exec -u ad backend bash "$@"
+        ;;
+    laravel-new)
+        if [[ $# -eq 1 && ( $1 == -h || $1 == --help ) ]]; then
+            bash "$SCRIPT_DIR/laravel-new.sh" --help
+            exit 0
+        fi
+        if [[ -z $(docker compose "${COMPOSE_ARGS[@]}" ps -q --status running backend 2>/dev/null) ]]; then
+            echo 'Erro: backend-c non está en marcha. Arráncao antes con daw-start (ou daw-start-db para MariaDB).' >&2
+            exit 1
+        fi
+        docker compose "${COMPOSE_ARGS[@]}" exec -u ad backend bash /usr/local/bin/daw-laravel-new "$@"
         ;;
     check|comprobar)
         "$PROJECT_DIR/scripts/check.sh" "$@"

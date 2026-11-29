@@ -1,6 +1,6 @@
 {
-    // Aula: o espazo de traballo é o código web (~/html), que Apache serve en /var/www/html.
-    // Vale igual co VS Code en WSL e dentro do Dev Container, onde ~/html é a mesma ruta.
+    // Aula e instalación local: o espazo de traballo é ~/html, servido por Apache en /var/www/html
+    // e accesible tamén en /home/ad/html (por exemplo con php artisan serve).
     "version": "0.2.0",
     "configurations": [
         {
@@ -9,7 +9,8 @@
             "request": "launch",
             "port": 9003,
             "pathMappings": {
-                "/var/www/html": "${workspaceFolder}"
+                "/var/www/html": "${workspaceFolder}",
+                "/home/ad/html": "${workspaceFolder}"
             }
         }
     ]

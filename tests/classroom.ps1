@@ -415,7 +415,7 @@ exit 0
         & $script:M {$script:Calls=@()}
         Assert ((@(Install-DawPackageCodeExtensions 'linux' ('a'*40) $pkg) -join ',') -eq ((Get-DawCodeExtensionIds) -join ','))
         $wsl=@(& $script:M {$script:Calls})[0]
-        Assert (-not(@($wsl|Where-Object {$_ -like '*remote-*'}).Count) -and @($wsl|Where-Object {$_ -like '*.vsix'}).Count -eq 2) ($wsl -join ' ')
+        Assert (-not(@($wsl|Where-Object {$_ -like '*remote-*'}).Count) -and @($wsl|Where-Object {$_ -like '*.vsix'}).Count -eq (Get-DawCodeExtensionIds).Count) ($wsl -join ' ')
         # O activador segue sen elas; verify-user.ps1 compróbaas.
         $install=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/classroom/install-user.ps1'))
         Assert ($install -match 'try\{\$status\.CodeExtensions=@\(Install-DawCodeExtensions \$PackageDirectory\)\}\s*catch\{\s*\$status\.CodeExtensionsError') 'Extensions must not stop the activation'
@@ -781,6 +781,8 @@ foreach(`$n in `$Number){
     Test 'PHP extensions for VS Code are package files installed offline at activation' {
         $devcontainer=([IO.File]::ReadAllLines((Join-Path $script:Repo '.devcontainer/devcontainer.json'))|Where-Object {$_ -notmatch '^\s*//'}) -join "`n"|ConvertFrom-Json
         Assert ((@($devcontainer.customizations.vscode.extensions) -join ',') -eq ((Get-DawCodeExtensionIds) -join ',')) 'The package extensions must be the Dev Container ones'
+        $classroomDevcontainer=([IO.File]::ReadAllLines((Join-Path $script:Repo 'windows/classroom/overlay/html/.devcontainer/devcontainer.json'))|Where-Object {$_ -notmatch '^\s*//'}) -join "`n"|ConvertFrom-Json
+        Assert ((@($classroomDevcontainer.customizations.vscode.extensions) -join ',') -eq ((Get-DawCodeExtensionIds) -join ',')) 'The classroom Dev Container extensions must match the package ones'
         $override=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/classroom/overlay/compose.override.yaml'))
         Assert ($override.Contains('vscode-extensions:/home/ad/.vscode-server/extensions') -and $override.Contains("name: $(Get-DawCodeExtensionsVolume)"))
         Assert ([IO.File]::ReadAllText((Join-Path $script:Repo 'Dockerfile')).Contains('/home/ad/.vscode-server/extensions')) 'The image must own the extensions directory'
@@ -1140,7 +1142,7 @@ foreach(`$n in `$Number){
         Assert ($repo.Contains('"/var/www/html": "${workspaceFolder}/www"') -and -not $repo.Contains('/home/ad/html'))
         # In the classroom the workspace is ~/html itself, in WSL and in the Dev Container.
         $aula=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/classroom/overlay/html/.vscode/launch.json'))
-        Assert ($aula.Contains('"/var/www/html": "${workspaceFolder}"'))
+        Assert ($aula.Contains('"/var/www/html": "${workspaceFolder}"') -and $aula.Contains('"/home/ad/html": "${workspaceFolder}"'))
         $override=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/classroom/overlay/compose.override.yaml'))
         foreach($s in '- ../html:/var/www/html','- ../html:/home/ad/html','- ../data:/home/ad/data','- ../angular:/home/node/proxectos'){Assert ($override.Contains($s)) "Missing in the override: $s"}
         Assert (-not $override.Contains('- ./data:') -and -not $override.Contains('000-default.conf'))

@@ -122,6 +122,8 @@ As ordes `daw-*` son iguais en Linux (Bash, Zsh ou Fish) e en Windows
 
 Para Angular, executa `daw-start-frontend` e conéctate en VS Code por
 **Remote - SSH** a `dwcc-angular`. Consulta a [guía de Angular para DWCC][guia-angular].
+Para crear e executar proxectos de Laravel dentro de `daw-shell` (ou no Dev
+Container) con `daw-laravel-new`, consulta a [guía de Laravel para DWCS][guia-laravel].
 
 ## Enderezos dos servizos
 
@@ -334,5 +336,6 @@ systemd-boot): así KVM só toma a CPU cando realmente arrancas unha máquina de
 KVM, permitindo alternar con VirtualBox sen reiniciar.
 
 [guia-angular]: https://github.com/miguelfm/daw-dev/blob/main/docs/guia-angular-alumnado.md
+[guia-laravel]: https://github.com/miguelfm/daw-dev/blob/main/docs/guia-laravel-alumnado.md
 [instalacion-windows]: https://github.com/miguelfm/daw-dev/blob/main/docs/wsl2-alumnado.md#1-instalaci%C3%B3n-s%C3%B3-a-primeira-vez
 [instalacion-linux]: https://github.com/miguelfm/daw-dev#posta-en-marcha

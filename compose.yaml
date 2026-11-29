@@ -28,6 +28,7 @@ services:
       - ${WWW_DIR:-./www}:/var/www/html
       # Usa a configuración do repositorio tamén coas imaxes publicadas.
       - ./docker/apache/daw-dev.conf:/etc/apache2/conf-available/daw-dev.conf:ro
+      - ./scripts/laravel-new.sh:/usr/local/bin/daw-laravel-new:ro
     environment:
       XDEBUG_MODE: ${XDEBUG_MODE:-debug,develop}
       # Credenciais dispoñibles en PHP con getenv('DB_HOST')...
@@ -35,6 +36,11 @@ services:
       DB_NAME: ${DB_NAME:-dwcs}
       DB_USER: ${DB_USER:-ad}
       DB_PASSWORD: ${DB_PASSWORD:-abc123..}
+      # Perfís por defecto para `daw-laravel-new` (cambiables no .env sen reconstruír a imaxe)
+      DAW_LARAVEL_CSS: ${DAW_LARAVEL_CSS:-pico}
+      DAW_LARAVEL_DB: ${DAW_LARAVEL_DB:-sqlite}
+      DAW_LARAVEL_VERSION: ${DAW_LARAVEL_VERSION:-}
+      DAW_LARAVEL_CORS_ORIGINS: ${DAW_LARAVEL_CORS_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200}
     extra_hosts:
       # Necesario en Linux para que Xdebug chegue ao IDE do anfitrión
       - "host.docker.internal:host-gateway"

@@ -77,7 +77,7 @@ Véxase [actualizar os ficheiros dos proxectos xa importados](../../docs/aula-wi
 | `docker/classroom/zz-classroom.ini` | PHP como nun servidor Debian: `output_buffering = Off`, cookie de sesión `HttpOnly` e `SameSite=Lax`, `use_strict_mode`, `save_path`, 32M nas subidas e Xdebug con `trigger` |
 | `data/README.txt` | Crea `~/data` co usuario `ad`, non con `root` |
 | `html/.devcontainer/devcontainer.json` e `compose.devcontainer.yaml` | O Dev Container da aula: abre `~/html` (`workspaceFolder`), cos ficheiros de Compose de `~/.daw` e o *override*, que Dev Containers non le por si só |
-| `html/.vscode/launch.json` | Xdebug: `/var/www/html` é o espazo de traballo, `~/html` |
+| `html/.vscode/launch.json` | Xdebug: mapea `/var/www/html` (Apache) e `/home/ad/html` (`php artisan serve`) ao espazo de traballo `~/html` |
 
 O código web serve desde `/var/www/html`, como nas instalacións persoais. `daw-start` le
 `compose.override.yaml` porque está ao lado de `compose.yaml`. Os cambios aplícanse ao recrear

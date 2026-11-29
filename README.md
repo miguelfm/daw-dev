@@ -26,6 +26,9 @@ servidores nin bases de datos no equipo.
   para xestionar Docker desde o navegador en <https://localhost:9443>.
 - VS Code coa extensión **PHP Debug** (`xdebug.php-debug`). Ao abrir o proxecto, VS Code propón as extensións recomendadas. Se desexas executar o editor dentro do contedor, require a extensión **Dev Containers** (`ms-vscode-remote.remote-containers`).
 
+Para Laravel (DWCS), consulta a guía de uso ([Markdown](docs/guia-laravel-alumnado.md) ·
+[PDF](docs/guia-laravel-alumnado.pdf)), co xerador flexible `daw-laravel-new` (perfís `pico`, `bootstrap`, `tailwind`, `none`, SQLite/MariaDB e `--api` con CORS para Angular `:4200`).
+
 Para Angular (DWCC), consulta a guía de uso ([Markdown](docs/guia-angular-alumnado.md) ·
 [PDF](docs/guia-angular-alumnado.pdf)) e o [procedemento para comparar o rendemento en WSL2 e VirtualBox](docs/rendemento-angular-wsl2-virtualbox.md).
 
@@ -557,4 +560,4 @@ paquete e o modelo, conservan o modo baixo demanda, verifican o IDE e esperan o 
 alumno. Desde o 26/11/2026 a instalación DAW Dev (distribución `linux`; desde o 27/11/2026, a contorna en
 `~/.daw` e o código web en `~/html`) substitúe sen migración a anterior: os paquetes antigos non se reutilizan. Véxase o [README dos scripts de aula](windows/classroom/README.md).
 
-Ver [solucións, actualización de paquetes e recuperación](docs/aula-correccions-20261113.md), [despregamento na aula 34 do 18/11/2026](docs/aula-despregamento-20261118.md), [despregamento na aula 31 do 19/11/2026](docs/aula-despregamento-20261119-aula31.md), [guía da aula](docs/aula-windows11.md), [guía de DAW Dev](docs/guia-daw-dev.md), [Angular para DWCC](docs/guia-angular-alumnado.md) e as probas `tests/classroom.ps1`, `tests/overlay.py`, `tests/webroot.py`, `tests/codeserver.py`, `tests/projectmove.py`, `tests/devcontainer.py` e `tests/linux.py`.
+Ver [solucións, actualización de paquetes e recuperación](docs/aula-correccions-20261113.md), [despregamento na aula 34 do 18/11/2026](docs/aula-despregamento-20261118.md), [despregamento na aula 31 do 19/11/2026](docs/aula-despregamento-20261119-aula31.md), [guía da aula](docs/aula-windows11.md), [guía de DAW Dev](docs/guia-daw-dev.md), [Laravel para DWCS](docs/guia-laravel-alumnado.md), [Angular para DWCC](docs/guia-angular-alumnado.md) e as probas `tests/classroom.ps1`, `tests/overlay.py`, `tests/webroot.py`, `tests/codeserver.py`, `tests/projectmove.py`, `tests/devcontainer.py` e `tests/linux.py`.

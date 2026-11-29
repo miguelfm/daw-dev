@@ -37,7 +37,7 @@ function Get-DawModelArchive { 'linux.tar.gz' }
 # (as mesmas que carga daw.ps1).
 # Extensións de VS Code para PHP (as de .devcontainer/devcontainer.json): o paquete leva os .vsix
 # e a activación instálaas sen Internet en WSL e no volume do Dev Container.
-function Get-DawCodeExtensionIds { @('xdebug.php-debug','bmewburn.vscode-intelephense-client') }
+function Get-DawCodeExtensionIds { @('xdebug.php-debug','bmewburn.vscode-intelephense-client','onecentlin.laravel-blade') }
 # As do VS Code de Windows para abrir o proxecto en WSL, Dev Containers e Angular (Remote - SSH).
 function Get-DawWindowsCodeExtensionIds { @('ms-vscode-remote.remote-containers','ms-vscode-remote.remote-wsl','ms-vscode-remote.remote-ssh') }
 # Todas as que leva o paquete en .vsix, para instalalas sen Internet.
@@ -1165,9 +1165,10 @@ function New-DawProjectStage {
     foreach($relative in @(
         '.gitignore','Dockerfile','README.md',
         'docs/guia-daw-dev.md','docs/guia-daw-dev.pdf',
+        'docs/guia-laravel-alumnado.md','docs/guia-laravel-alumnado.pdf',
         'docs/guia-angular-alumnado.md','docs/guia-angular-alumnado.pdf',
         'docs/wsl2-alumnado.md','docs/vscode-perfis.md','docs/windows11-contedores.md',
-        'scripts/daw.sh','scripts/daw_helpers.py','scripts/check.sh','scripts/keep-alive.sh','scripts/setup-angular.sh',
+        'scripts/daw.sh','scripts/daw_helpers.py','scripts/check.sh','scripts/keep-alive.sh','scripts/setup-angular.sh','scripts/laravel-new.sh',
         'compose.yaml','docker/mariadb/healthcheck.sh',
         'docker/angular/.dockerignore','docker/angular/Dockerfile','docker/angular/entrypoint.sh'
     )){$sharedPaths[$relative]=$relative}
@@ -1372,7 +1373,7 @@ for ((i = 0; i < ${#args[@]}; i += 3)); do
             replacement="s/\"Debian\"/\"$distro\"/g"
             sha=$(sed "$replacement" "$src/$rel" | sha256sum | cut -d' ' -f1)
             ;;
-        scripts/daw.sh|scripts/daw_helpers.py|scripts/check.sh|scripts/keep-alive.sh|scripts/setup-angular.sh) permissions=0755 ;;
+        scripts/daw.sh|scripts/daw_helpers.py|scripts/check.sh|scripts/keep-alive.sh|scripts/setup-angular.sh|scripts/laravel-new.sh) permissions=0755 ;;
     esac
     action=creado
     if [[ -f $dest ]]; then

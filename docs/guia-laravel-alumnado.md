@@ -1,0 +1,190 @@
+# Laravel con DAW Dev (DWCS)
+
+O contedor `backend` de DAW Dev inclúe PHP 8.6, Composer, Node.js 26, npm,
+SQLite, o cliente de MariaDB, `hurl` e a orde `daw-laravel-new` para crear
+proxectos Laravel (13 ou 14) listos para traballar na aula e na casa, tanto en
+**Linux** como en **Windows 11** (WSL2).
+
+## Antes da primeira vez
+
+1. Arranca o contedor de backend (ou con base de datos se vas usar MariaDB):
+
+   ```bash
+   daw-start       # suficiente para SQLite (por defecto)
+   daw-start-db    # se o exercicio usa MariaDB
+   ```
+
+2. Abre o terminal do contedor:
+   - **Desde o terminal.** Executa `daw-shell` (entras en `/var/www/html` como `ad`).
+   - **Desde VS Code.** Abre o Dev Container (`daw-code` → **Reopen in Container**,
+     ou `daw-code -Container` en Windows) e abre **Terminal → New Terminal**
+     (entras en `/home/ad/html`, que apunta ao mesmo directorio).
+
+## Crear e executar un proxecto
+
+Dentro do terminal do contedor (`daw-shell` ou Dev Container):
+
+```bash
+daw-laravel-new U6/tenda
+cd U6/tenda
+php artisan serve --host=0.0.0.0
+```
+
+`daw-laravel-new` descarga Laravel con Composer (require conexión a Internet na
+creación do proxecto) e configura o proxecto automaticamente. Cando `artisan
+serve` arranque, abre <http://localhost:8000/> no navegador.
+
+::: note
+
+`--host=0.0.0.0` é necesario: sen el, o servidor só escoita dentro do contedor e
+o navegador do equipo non chega a <http://localhost:8000/>. Tamén podes crear o
+proxecto directamente desde o terminal do equipo en Linux con `daw laravel-new
+U6/tenda`.
+
+:::
+
+Para executar as probas automáticas do proxecto (en outro terminal do contedor):
+
+```bash
+php artisan test
+```
+
+## Vistas con compoñentes Blade
+
+Por defecto, `daw-laravel-new` crea dous compoñentes reutilizables en
+`resources/views/components/`:
+
+- **`<x-layout>` (`layout.blade.php`).** Estrutura HTML común, cabeceira,
+  navegación opcional (`<x-slot:nav>`), follas de estilos, token CSRF e
+  `@stack('scripts')`.
+- **`<x-alerta>` (`alerta.blade.php`).** Mensaxes flash (`tipo="ok"`, `erro` ou
+  `aviso`) por atributo (`:mensaxe="session('ok')"`) ou contido interno.
+
+O modelo de compoñentes Blade funciona de forma paralela ao que empregas con
+**Angular** en DWCC:
+
+| Concepto | Angular (DWCC) | Blade en Laravel (DWCS) |
+|---|---|---|
+| Compoñente | `<app-alerta [mensaxe]="ok" />` | `<x-alerta :mensaxe="session('ok')" />` |
+| Contido interno | `<ng-content />` | `{{ $slot }}` |
+| Interpolación segura | `{{ produto.nome }}` | `{{ $produto->nome }}` |
+| Condicionais e bucles | `@if (...)` / `@for (...)` | `@if (...)` / `@foreach (...)` |
+
+Exemplo dunha vista en `resources/views/produtos/index.blade.php`:
+
+```html
+<x-layout titulo="Produtos">
+    <x-alerta tipo="ok" :mensaxe="session('ok')" />
+
+    <h1>Produtos</h1>
+    <table>
+        @foreach ($produtos as $produto)
+            <tr>
+                <td>{{ $produto->nome }}</td>
+                <td>{{ $produto->prezo }} €</td>
+            </tr>
+        @endforeach
+    </table>
+</x-layout>
+```
+
+## Escoller o perfil de estilos (`--css`)
+
+`daw-laravel-new` separa a lóxica do servidor dos estilos visuais mediante catro
+perfís intercambiables. En todos eles mantense exactamente a mesma interface
+`<x-layout>` e `<x-alerta>`:
+
+| Perfil | Opción | Como funciona |
+|---|---|---|
+| `pico` *(defecto)* | *(sen opción)* | Pico CSS v2 local (`public/css/pico.min.css`), sen Vite nin `npm` |
+| `bootstrap` | `--css bootstrap` | Bootstrap 5 local e paxinación Bootstrap 5, sen Vite nin `npm` |
+| `tailwind` | `--css tailwind` | Tailwind CSS 4 + Vite (`npm run dev -- --host 0.0.0.0`, porto `5173`) |
+| `none` | `--css none` | Só un `public/css/app.css` mínimo sen dependencias externas |
+
+Os ficheiros CSS de `pico` e `bootstrap` descárganse verificando o seu SHA-256 e
+gárdanse na caché local do usuario (`~/.cache/daw-dev/assets`) para reutilizalos
+en proxectos seguintes.
+
+Se queres cambiar o perfil por defecto para todos os novos proxectos (sen
+reconstruír ningunha imaxe Docker), define a variable no ficheiro `.env` de DAW
+Dev e reinicia con `daw-start`:
+
+```dotenv
+DAW_LARAVEL_CSS=bootstrap   # ou pico | tailwind | none
+DAW_LARAVEL_DB=sqlite       # ou mariadb
+```
+
+Para cambiar os estilos dun proxecto xa creado, abonda con modificar as
+etiquetas `<link>` (ou `@vite`) en `resources/views/components/layout.blade.php`.
+
+## Base de datos: SQLite e MariaDB (`--db`)
+
+- **SQLite (por defecto).** Garda os datos en `database/database.sqlite` dentro
+  do propio proxecto. Non require arrancar `db-c` e facilita levar a práctica
+  nun único cartafol. Podes inspeccionala con `sqlite3 database/database.sqlite`.
+- **MariaDB (`--db mariadb`).** Configura `.env` para conectar co contedor
+  `db-c` (`DB_HOST=db`, usuario `ad`, contrasinal `abc123..`, base de datos
+  `dwcs` por defecto ou outra con `--db-name`):
+
+```bash
+daw-laravel-new U6/tenda --db mariadb
+daw-laravel-new U6/tenda --db mariadb --db-name tenda
+```
+
+Se usas un `--db-name` distinto de `dwcs`, crea antes esa base de datos en
+phpMyAdmin (<http://localhost:8081/>) con permisos para `ad` e executa
+`php artisan migrate`.
+
+## API REST e conexión con Angular (`--api`)
+
+Para as unidades de API REST e o proxecto final con Angular (DWCC):
+
+```bash
+daw-laravel-new U7/api-tenda --api
+```
+
+A opción `--api` executa `php artisan install:api` (crea `routes/api.php` e
+Sanctum), publica `config/cors.php` e permite por defecto as orixes de Angular
+en DAW Dev (`http://localhost:4200` e `http://127.0.0.1:4200`, configurables en
+`CORS_ALLOWED_ORIGINS` no `.env` do proxecto).
+
+Para probar os dous contedores á vez:
+
+1. No terminal do equipo, arranca o frontend de Angular con `daw-start-frontend`
+   e o backend con `daw-start` (ou `daw-start-db`).
+2. No contedor `backend`, inicia a API con `php artisan serve --host=0.0.0.0`
+   (dispoñible en <http://localhost:8000/api/>).
+3. No contedor `frontend`, inicia Angular con `ng serve --host 0.0.0.0`
+   (dispoñible en <http://localhost:4200/>).
+
+Podes probar os endpoints desde `daw-shell` con `hurl`:
+
+```bash
+hurl tests/hurl/produtos.hurl
+```
+
+## Depuración con Xdebug e documentación sen conexión
+
+- **Xdebug.** No Dev Container de VS Code (ou en WSL na aula), a configuración
+  **Escoitar Xdebug** (`F5`) xa mapea tanto `/var/www/html` como `/home/ad/html`,
+  polo que os puntos de interrupción funcionan directamente con `php artisan
+  serve`. Na aula lembra engadir `?XDEBUG_TRIGGER=1` á URL.
+- **Documentación oficial de Laravel 13.x sen conexión.** Executa `daw-start-doc`
+  no terminal do equipo e abre <http://localhost:8088/>.
+
+## Problemas habituais
+
+- **O navegador non abre `http://localhost:8000/`.** Comproba que `php artisan
+  serve` está en marcha coa opción `--host=0.0.0.0`.
+- **Con `--css tailwind`, os estilos non se actualizan en quente.** Arranca Vite
+  nun segundo terminal do contedor con `npm run dev -- --host 0.0.0.0` (porto
+  `5173`). O ficheiro `vite.config.js` xa vén preparado para Docker.
+- **`daw-laravel-new: command not found`.** Estás no terminal do equipo en vez
+  do contedor: entra primeiro con `daw-shell` (ou usa `daw laravel-new` en
+  Linux). Se segue sen aparecer tras actualizar DAW Dev, recrea o contedor con
+  `daw-stop && daw-start`.
+- **Erro de CORS desde Angular (`:4200`).** Verifica que creaches o proxecto con
+  `--api` (ou executa `php artisan config:publish cors`) e revisa
+  `CORS_ALLOWED_ORIGINS` no `.env` do proxecto Laravel.
+- **Erro de conexión con MariaDB (`SQLSTATE[HY000] [2002]`).** Arranca a base
+  de datos con `daw-start-db` e comproba que `DB_HOST=db` no `.env` do proxecto.

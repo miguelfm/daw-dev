@@ -45,7 +45,7 @@ def copy_repo(dest):
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
     # Include untracked scripts created in this working tree (e.g., before git add)
-    for rel in ('scripts/daw_helpers.py', 'scripts/install-linux.sh', '.github/dependabot.yml'):
+    for rel in ('scripts/daw_helpers.py', 'scripts/install-linux.sh', 'scripts/laravel-new.sh', '.github/dependabot.yml'):
         src = repo / rel
         if src.is_file():
             dst = dest / rel
@@ -582,6 +582,270 @@ def test_compose_and_dockerfile():
         backend_targets = {p.get('target') for p in svcs['backend'].get('ports', [])}
         check('compose.yaml exposes Laravel (8000) and Vite (5173) dev ports on backend',
               {80, 8000, 5173}.issubset(backend_targets), backend_targets)
+        backend_mounts = {v.get('target') for v in svcs['backend'].get('volumes', [])}
+        backend_env = svcs['backend'].get('environment', {})
+        check('compose.yaml mounts daw-laravel-new and exposes configurable Laravel profile defaults',
+              '/usr/local/bin/daw-laravel-new' in backend_mounts
+              and backend_env.get('DAW_LARAVEL_CSS') == 'pico'
+              and backend_env.get('DAW_LARAVEL_DB') == 'sqlite'
+              and 'http://localhost:4200' in backend_env.get('DAW_LARAVEL_CORS_ORIGINS', ''),
+              (backend_mounts, backend_env))
+
+
+def test_laravel_new(base):
+    script = repo / 'scripts/laravel-new.sh'
+    assets_dir = base / 'laravel-assets'
+    assets_dir.mkdir()
+    pico_bytes = b'/* pico test css */\nbody{margin:0}\n'
+    bs_bytes = b'/* bootstrap test css */\n.container{width:100%}\n'
+    (assets_dir / 'pico.min.css').write_bytes(pico_bytes)
+    (assets_dir / 'bootstrap.min.css').write_bytes(bs_bytes)
+    pico_sha = hashlib.sha256(pico_bytes).hexdigest()
+    bs_sha = hashlib.sha256(bs_bytes).hexdigest()
+
+    hits = []
+
+    class AssetHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            hits.append(self.path)
+            target = assets_dir / self.path.lstrip('/')
+            if target.is_file():
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(target.read_bytes())
+                return
+            self.send_response(404)
+            self.end_headers()
+
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), AssetHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    stub_bin = base / 'laravel-stub-bin'
+    stub_bin.mkdir()
+    log_file = base / 'laravel-stub.log'
+
+    (stub_bin / 'composer').write_text(r'''#!/usr/bin/env python3
+import json, os, pathlib, sys
+
+with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
+    f.write(json.dumps(['composer'] + sys.argv[1:]) + '\n')
+
+args = sys.argv[1:]
+idx = args.index('laravel/laravel')
+target = pathlib.Path(args[idx + 1])
+target.mkdir(parents=True, exist_ok=True)
+(target / 'public').mkdir(exist_ok=True)
+(target / 'config').mkdir(exist_ok=True)
+(target / 'routes').mkdir(exist_ok=True)
+(target / 'resources/views').mkdir(parents=True, exist_ok=True)
+(target / 'app/Providers').mkdir(parents=True, exist_ok=True)
+
+env_text = (
+    'APP_NAME=Laravel\n'
+    'APP_ENV=local\n'
+    'DB_CONNECTION=sqlite\n'
+    '# DB_HOST=127.0.0.1\n'
+    '# DB_PORT=3306\n'
+    '# DB_DATABASE=laravel\n'
+    '# DB_USERNAME=root\n'
+    '# DB_PASSWORD=\n'
+)
+(target / '.env').write_text(env_text, encoding='utf-8')
+(target / '.env.example').write_text(env_text, encoding='utf-8')
+(target / 'vite.config.js').write_text(
+    "import { defineConfig } from 'vite';\n"
+    "export default defineConfig({\n"
+    "    plugins: [],\n"
+    "    server: {\n"
+    "        watch: {\n"
+    "            ignored: ['**/storage/framework/views/**'],\n"
+    "        },\n"
+    "    },\n"
+    "});\n",
+    encoding='utf-8',
+)
+(target / 'app/Providers/AppServiceProvider.php').write_text(
+    "<?php\n\nnamespace App\\Providers;\n\nuse Illuminate\\Support\\ServiceProvider;\n\n"
+    "class AppServiceProvider extends ServiceProvider\n{\n"
+    "    public function register(): void\n    {\n        //\n    }\n\n"
+    "    public function boot(): void\n    {\n        //\n    }\n}\n",
+    encoding='utf-8',
+)
+(target / 'resources/views/welcome.blade.php').write_text('<h1>Default</h1>\n', encoding='utf-8')
+''', encoding='utf-8')
+    (stub_bin / 'composer').chmod(0o755)
+
+    (stub_bin / 'php').write_text(r'''#!/usr/bin/env python3
+import json, os, pathlib, sys
+
+with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
+    f.write(json.dumps(['php'] + sys.argv[1:]) + '\n')
+
+args = sys.argv[1:]
+if len(args) >= 2 and args[0] == 'artisan':
+    if args[1] == 'install:api':
+        pathlib.Path('routes/api.php').write_text("<?php\n", encoding='utf-8')
+    elif args[1] == 'config:publish' and 'cors' in args:
+        pathlib.Path('config/cors.php').write_text(
+            "<?php\nreturn [\n    'paths' => ['api/*'],\n    'allowed_origins' => ['*'],\n];\n",
+            encoding='utf-8',
+        )
+''', encoding='utf-8')
+    (stub_bin / 'php').chmod(0o755)
+
+    (stub_bin / 'npm').write_text(r'''#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
+    f.write(json.dumps(['npm'] + sys.argv[1:]) + '\n')
+''', encoding='utf-8')
+    (stub_bin / 'npm').chmod(0o755)
+
+    (stub_bin / 'mariadb').write_text(r'''#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
+    f.write(json.dumps(['mariadb'] + sys.argv[1:]) + '\n')
+''', encoding='utf-8')
+    (stub_bin / 'mariadb').chmod(0o755)
+
+    cache_dir = base / 'laravel-cache'
+    work = base / 'laravel-work'
+    work.mkdir()
+
+    def make_env(**extra):
+        env = dict(
+            os.environ,
+            PATH=f'{stub_bin}:{os.environ["PATH"]}',
+            DAW_STUB_LOG=str(log_file),
+            DAW_ASSETS_CACHE=str(cache_dir),
+            DAW_PICO_CSS_URL=f'http://127.0.0.1:{port}/pico.min.css',
+            DAW_PICO_CSS_SHA256=pico_sha,
+            DAW_BOOTSTRAP_CSS_URL=f'http://127.0.0.1:{port}/bootstrap.min.css',
+            DAW_BOOTSTRAP_CSS_SHA256=bs_sha,
+        )
+        env.update(extra)
+        return env
+
+    def read_calls():
+        if not log_file.exists():
+            return []
+        return [json.loads(line) for line in log_file.read_text(encoding='utf-8').splitlines() if line]
+
+    try:
+        # 1. Help & argument validation
+        h1 = run('bash', str(script), '--help', env=make_env())
+        h2 = run('bash', str(repo / 'scripts/daw.sh'), 'laravel-new', '--help', env=make_env())
+        check('laravel-new.sh --help works directly and via daw.sh laravel-new',
+              'daw-laravel-new' in h1.stdout and '--css' in h1.stdout and '--api' in h2.stdout,
+              (h1.stdout, h2.stdout))
+
+        bad_css = run('bash', str(script), 'app', '--css', 'bulma', cwd=work, env=make_env(), check_rc=False)
+        bad_db = run('bash', str(script), 'app', '--db', 'oracle', cwd=work, env=make_env(), check_rc=False)
+        bad_name = run('bash', str(script), 'app', '--db', 'mariadb', '--db-name', 'a;DROP', cwd=work, env=make_env(), check_rc=False)
+        check('laravel-new.sh validates --css, --db and --db-name before running composer',
+              bad_css.returncode != 0 and bad_db.returncode != 0 and bad_name.returncode != 0
+              and read_calls() == [],
+              (bad_css.stderr, bad_db.stderr, bad_name.stderr, read_calls()))
+
+        # 2. Default profile (pico + sqlite): downloads verified CSS, creates Blade components, skips npm
+        hits.clear(); log_file.unlink(missing_ok=True)
+        run('bash', str(script), 'U6/tenda', cwd=work, env=make_env())
+        tenda = work / 'U6/tenda'
+        calls = read_calls()
+        layout = (tenda / 'resources/views/components/layout.blade.php').read_text(encoding='utf-8')
+        welcome = (tenda / 'resources/views/welcome.blade.php').read_text(encoding='utf-8')
+        dotenv = (tenda / '.env').read_text(encoding='utf-8')
+        check('laravel-new.sh default pico profile downloads verified CSS, writes Blade components and skips npm',
+              (tenda / 'public/css/pico.min.css').read_bytes() == pico_bytes
+              and (tenda / 'public/css/app.css').is_file()
+              and (tenda / 'public/js/app.js').is_file()
+              and 'pico.min.css' in layout and 'csrf-token' in layout
+              and (tenda / 'resources/views/components/alerta.blade.php').is_file()
+              and '<x-layout' in welcome and '<td>pico</td>' in welcome
+              and 'APP_NAME="tenda"' in dotenv
+              and hits == ['/pico.min.css']
+              and not any(c[0] == 'npm' for c in calls),
+              (hits, calls, dotenv))
+
+        # 3. Second pico project reuses verified local cache with zero HTTP downloads
+        hits.clear()
+        run('bash', str(script), 'U6/tenda2', cwd=work, env=make_env())
+        check('laravel-new.sh reuses verified cached CSS without hitting network again',
+              hits == [] and (work / 'U6/tenda2/public/css/pico.min.css').read_bytes() == pico_bytes,
+              hits)
+
+        # 4. Existing target directory is rejected cleanly
+        dup = run('bash', str(script), 'U6/tenda', cwd=work, env=make_env(), check_rc=False)
+        check('laravel-new.sh refuses to overwrite an existing directory',
+              dup.returncode != 0 and 'xa existe' in dup.stderr, dup.stderr)
+
+        # 5. Tampered SHA-256 is rejected before copying or caching
+        tamper_cache = base / 'tamper-cache'
+        bad_sha = run('bash', str(script), 'U6/tamper', cwd=work,
+                      env=make_env(DAW_ASSETS_CACHE=str(tamper_cache), DAW_PICO_CSS_SHA256='0' * 64),
+                      check_rc=False)
+        check('laravel-new.sh rejects CSS download with mismatched SHA256',
+              bad_sha.returncode != 0 and 'SHA256' in bad_sha.stderr
+              and not (work / 'U6/tamper/public/css/pico.min.css').exists(),
+              bad_sha.stderr)
+
+        # 6. Bootstrap profile downloads verified CSS and enables Paginator::useBootstrapFive()
+        hits.clear(); log_file.unlink(missing_ok=True)
+        run('bash', str(script), 'U6/bs-app', '--css', 'bootstrap', cwd=work, env=make_env())
+        bs_app = work / 'U6/bs-app'
+        provider = (bs_app / 'app/Providers/AppServiceProvider.php').read_text(encoding='utf-8')
+        alerta = (bs_app / 'resources/views/components/alerta.blade.php').read_text(encoding='utf-8')
+        check('laravel-new.sh --css bootstrap configures Bootstrap 5 CSS and Paginator::useBootstrapFive()',
+              (bs_app / 'public/css/bootstrap.min.css').read_bytes() == bs_bytes
+              and 'use Illuminate\\Pagination\\Paginator;' in provider
+              and 'Paginator::useBootstrapFive();' in provider
+              and 'alert alert-success' in alerta
+              and not any(c[0] == 'npm' for c in read_calls()),
+              (provider, alerta))
+
+        # 7. Tailwind profile patches vite.config.js for Docker and runs npm install + build
+        log_file.unlink(missing_ok=True)
+        run('bash', str(script), 'U6/tw-app', '--css', 'tailwind', cwd=work, env=make_env())
+        tw_app = work / 'U6/tw-app'
+        vite = (tw_app / 'vite.config.js').read_text(encoding='utf-8')
+        tw_layout = (tw_app / 'resources/views/components/layout.blade.php').read_text(encoding='utf-8')
+        tw_calls = read_calls()
+        check('laravel-new.sh --css tailwind patches vite.config.js for Docker and runs npm install/build',
+              vite.count('server:') == 1 and "host: '0.0.0.0'" in vite and "hmr: { host: 'localhost' }" in vite
+              and "@vite(['resources/css/app.css', 'resources/js/app.js'])" in tw_layout
+              and any(c[:2] == ['npm', 'install'] for c in tw_calls)
+              and any(c[:3] == ['npm', 'run', 'build'] for c in tw_calls),
+              (vite, tw_calls))
+
+        # 8. --css none + --db mariadb + --api + env defaults (DAW_LARAVEL_VERSION)
+        hits.clear(); log_file.unlink(missing_ok=True)
+        run('bash', str(script), 'U7/api-app', '--db', 'mariadb', '--db-name', 'tenda_db', '--api',
+            cwd=work, env=make_env(DAW_LARAVEL_CSS='none', DAW_LARAVEL_VERSION='^14.0'))
+        api_app = work / 'U7/api-app'
+        api_env = (api_app / '.env').read_text(encoding='utf-8')
+        cors = (api_app / 'config/cors.php').read_text(encoding='utf-8')
+        api_calls = read_calls()
+        check('laravel-new.sh supports env defaults, --db mariadb and --api with Angular CORS',
+              hits == []
+              and (api_app / 'public/css/app.css').is_file()
+              and not (api_app / 'public/css/pico.min.css').exists()
+              and 'DB_CONNECTION=mariadb' in api_env
+              and 'DB_HOST=db' in api_env
+              and 'DB_DATABASE=tenda_db' in api_env
+              and 'DB_USERNAME=ad' in api_env
+              and 'CORS_ALLOWED_ORIGINS=http://localhost:4200,http://127.0.0.1:4200' in api_env
+              and 'CORS_ALLOWED_ORIGINS' in cors
+              and any(c[0] == 'composer' and '^14.0' in c for c in api_calls)
+              and any(c[:3] == ['php', 'artisan', 'install:api'] for c in api_calls)
+              and any(c[:3] == ['php', 'artisan', 'config:publish'] for c in api_calls)
+              and any(c[:3] == ['php', 'artisan', 'migrate'] for c in api_calls),
+              (api_env, cors, api_calls))
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 with tempfile.TemporaryDirectory(prefix='daw-linux-tests-') as tmp:
@@ -593,4 +857,5 @@ with tempfile.TemporaryDirectory(prefix='daw-linux-tests-') as tmp:
     test_doc_fallback_and_pinned_aliases(base)
     test_helpers_and_keepalive(base)
     test_compose_and_dockerfile()
+    test_laravel_new(base)
 print(f'ALL {count} LINUX TESTS PASSED')

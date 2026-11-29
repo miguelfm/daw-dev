@@ -48,8 +48,9 @@ A [configuración do devcontainer](../.devcontainer/devcontainer.json) abre
 o servizo `backend`, co usuario `ad` e o proxecto en `~/daw` (`/home/ad/daw`). Na aula, a
 contorna está oculta en `~/.daw` e VS Code abre o código web, `~/html`, coa configuración de
 `~/html/.devcontainer/devcontainer.json`.
-Declara **PHP Debug** (`xdebug.php-debug`) e **Intelephense**
-(`bmewburn.vscode-intelephense-client`) para a contorna do contedor.
+Declara **PHP Debug** (`xdebug.php-debug`), **Intelephense**
+(`bmewburn.vscode-intelephense-client`) e **Laravel Blade Snippets**
+(`onecentlin.laravel-blade`) para a contorna do contedor.
 O código web está en `~/html` na aula e en `www/` por defecto nunha instalación
 persoal. Apache sérveo desde `/var/www/html` no contedor.
 

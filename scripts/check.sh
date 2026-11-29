@@ -115,6 +115,11 @@ if tools=$(docker compose exec -T -u ad backend sh -ec 'php -m | grep -qx pcntl 
 else
     fallo "faltan ferramentas de Laravel/API en backend (pcntl, node, npm, sqlite3 ou hurl)"
 fi
+if laravel_cfg=$(docker compose exec -T -u ad backend sh -ec 'test -x /usr/local/bin/daw-laravel-new && daw-laravel-new --help >/dev/null && printf "CSS=%s · BD=%s" "${DAW_LARAVEL_CSS:-pico}" "${DAW_LARAVEL_DB:-sqlite}"' 2>/dev/null); then
+    ok "daw-laravel-new dispoñible ($laravel_cfg)"
+else
+    fallo "daw-laravel-new non está montado ou executable en backend"
+fi
 
 seccion "Ficheiros e permisos"
 echo '<?php file_put_contents(__DIR__ . "/'"$PROBA"'.txt", "x"); echo "v1";' > "$WWW/$PROBA.php"

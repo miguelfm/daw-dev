@@ -1,0 +1,791 @@
+#!/usr/bin/env bash
+# Crea un proxecto Laravel configurado para DAW Dev (DWCS), con perfís de CSS
+# intercambiables (pico, bootstrap, tailwind, none), base de datos (sqlite ou
+# mariadb) e configuración opcional de API REST con CORS para Angular (:4200).
+#
+# Execútase normalmente dentro do contedor backend (`daw-shell` ou Dev Container)
+# como `daw-laravel-new`, ou desde o equipo anfitrión vía `daw laravel-new`.
+set -euo pipefail
+
+PICO_VERSION='2.1.1'
+PICO_URL="${DAW_PICO_CSS_URL:-https://raw.githubusercontent.com/picocss/pico/v${PICO_VERSION}/css/pico.min.css}"
+PICO_SHA256="${DAW_PICO_CSS_SHA256:-fbc9a63fc9fc9f72d12fd7fc9806e11fa9f77ae4f9cad146b27003a1119ba3db}"
+
+BOOTSTRAP_VERSION='5.3.9'
+BOOTSTRAP_URL="${DAW_BOOTSTRAP_CSS_URL:-https://cdn.jsdelivr.net/npm/bootstrap@${BOOTSTRAP_VERSION}/dist/css/bootstrap.min.css}"
+BOOTSTRAP_SHA256="${DAW_BOOTSTRAP_CSS_SHA256:-9caac977a0af0c2229abd397eee3345899c4020da2a1a0b711c1cc543fe3719d}"
+
+DEFAULT_CORS_ORIGINS="${DAW_LARAVEL_CORS_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200}"
+ASSETS_CACHE="${DAW_ASSETS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/daw-dev/assets}"
+
+show_help() {
+    cat << EOF
+Uso: daw-laravel-new <cartafol> [opcións]
+
+Crea un proxecto Laravel configurado para DAW Dev (DWCS), con perfís de estilos
+intercambiables e soporte opcional de API REST lista para Angular (DWCC).
+
+Opcións:
+  --css <perfil>     Estilos: pico | bootstrap | tailwind | none
+                     (por defecto: \${DAW_LARAVEL_CSS:-pico}, actual: ${DAW_LARAVEL_CSS:-pico})
+  --db <motor>       Base de datos: sqlite | mariadb
+                     (por defecto: \${DAW_LARAVEL_DB:-sqlite}, actual: ${DAW_LARAVEL_DB:-sqlite})
+  --db-name <nome>   Nome da base de datos en MariaDB (por defecto: \${DB_NAME:-dwcs})
+  --api              Instala API REST (install:api + CORS para Angular :4200)
+  --version <ver>    Restrición de versión de laravel/laravel (ex.: ^13.0 ou ^14.0)
+  --no-scaffold      Non engadir compoñentes Blade iniciais (<x-layout>, <x-alerta>)
+  -h, --help         Mostra esta axuda
+
+Exemplos:
+  daw-laravel-new U6/tenda
+  daw-laravel-new U6/tenda --css bootstrap --db mariadb
+  daw-laravel-new U6/tenda --css tailwind
+  daw-laravel-new U7/api-tenda --api
+EOF
+}
+
+die() {
+    printf 'Erro: %s\n' "$*" >&2
+    exit 1
+}
+
+warn() {
+    printf 'Aviso: %s\n' "$*" >&2
+}
+
+sha256_of() {
+    sha256sum < "$1" | awk '{print tolower($1)}'
+}
+
+set_env_var() {
+    local file=$1 key=$2 value=$3 tmp
+    [[ -f $file ]] || return 0
+    tmp=$(mktemp "${file}.XXXXXX")
+    awk -v k="$key" -v v="$value" '
+        BEGIN { done = 0 }
+        !done && ($0 ~ "^" k "=" || $0 ~ "^#[[:space:]]*" k "=") {
+            print k "=" v
+            done = 1
+            next
+        }
+        { print }
+        END {
+            if (!done) {
+                print k "=" v
+            }
+        }
+    ' "$file" > "$tmp"
+    mv -f -- "$tmp" "$file"
+}
+
+fetch_verified_asset() {
+    local label=$1 url=$2 expected_sha=$3 cache_name=$4 dest=$5
+    local cached tmp actual
+    expected_sha=$(printf '%s' "$expected_sha" | tr '[:upper:]' '[:lower:]')
+    mkdir -p -- "$ASSETS_CACHE" "$(dirname -- "$dest")"
+    cached="$ASSETS_CACHE/$cache_name"
+
+    if [[ -f $cached ]]; then
+        actual=$(sha256_of "$cached")
+        if [[ $actual == "$expected_sha" ]]; then
+            cp -- "$cached" "$dest"
+            printf 'Estilos (%s): reutilizados desde a caché local verificada.\n' "$label"
+            return 0
+        fi
+        rm -f -- "$cached"
+    fi
+
+    printf 'Descargando %s...\n' "$label"
+    tmp=$(mktemp "$ASSETS_CACHE/.download-XXXXXX")
+    if ! curl -fsSL --connect-timeout 15 --max-time 60 -o "$tmp" "$url"; then
+        rm -f -- "$tmp"
+        die "Non se puido descargar $label desde $url."
+    fi
+    actual=$(sha256_of "$tmp")
+    if [[ $actual != "$expected_sha" ]]; then
+        rm -f -- "$tmp"
+        die "O SHA256 de $label non coincide (obtido: $actual; esperado: $expected_sha)."
+    fi
+    mv -f -- "$tmp" "$cached"
+    cp -- "$cached" "$dest"
+}
+
+write_app_js() {
+    local target=$1
+    mkdir -p -- "$target/public/js"
+    cat << 'EOF' > "$target/public/js/app.js"
+// Punto de entrada de JavaScript para vistas Blade (ex. peticións con fetch()).
+// O token CSRF de Laravel está dispoñible en:
+//   document.querySelector('meta[name="csrf-token"]')?.content
+EOF
+}
+
+write_pico_files() {
+    local target=$1
+    fetch_verified_asset "Pico CSS v${PICO_VERSION}" "$PICO_URL" "$PICO_SHA256" \
+        "pico-${PICO_VERSION}.min.css" "$target/public/css/pico.min.css"
+
+    cat << 'EOF' > "$target/public/css/app.css"
+/* Axustes mínimos sobre Pico CSS para alertas flash, erros e accións en táboas. */
+.navegacion {
+    border-bottom: 1px solid var(--pico-muted-border-color);
+    margin-bottom: 1.5rem;
+}
+
+.alerta {
+    padding: 0.75rem 1rem;
+    margin-bottom: 1rem;
+    border-radius: var(--pico-border-radius);
+    border-left: 4px solid currentColor;
+    background: var(--pico-card-background-color);
+}
+
+.alerta-ok {
+    color: #1b6e35;
+}
+
+.alerta-erro {
+    color: #b42318;
+}
+
+.alerta-aviso {
+    color: #9a5b13;
+}
+
+.accions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.accions form {
+    margin: 0;
+}
+
+.accions button,
+.accions [role="button"] {
+    width: auto;
+    margin: 0;
+    padding: 0.35rem 0.75rem;
+}
+
+.erro-campo {
+    display: block;
+    margin-top: -0.5rem;
+    margin-bottom: 0.75rem;
+    font-size: 0.875rem;
+    color: #b42318;
+}
+EOF
+    write_app_js "$target"
+}
+
+write_bootstrap_files() {
+    local target=$1
+    fetch_verified_asset "Bootstrap v${BOOTSTRAP_VERSION}" "$BOOTSTRAP_URL" "$BOOTSTRAP_SHA256" \
+        "bootstrap-${BOOTSTRAP_VERSION}.min.css" "$target/public/css/bootstrap.min.css"
+
+    cat << 'EOF' > "$target/public/css/app.css"
+/* Axustes mínimos sobre Bootstrap 5 para accións en táboas. */
+.accions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.accions form {
+    margin: 0;
+}
+EOF
+    write_app_js "$target"
+    patch_bootstrap_paginator "$target/app/Providers/AppServiceProvider.php"
+}
+
+patch_bootstrap_paginator() {
+    local provider=$1 tmp
+    [[ -f $provider ]] || return 0
+    if grep -q 'Paginator::useBootstrapFive' "$provider"; then
+        return 0
+    fi
+    tmp=$(mktemp "${provider}.XXXXXX")
+    awk '
+        BEGIN { imported = 0; in_boot = 0; patched = 0 }
+        /use Illuminate\\Pagination\\Paginator;/ { imported = 1 }
+        {
+            print
+            if (!imported && /^use Illuminate\\Support\\ServiceProvider;/) {
+                print "use Illuminate\\Pagination\\Paginator;"
+                imported = 1
+            }
+            if (/function boot\(/) {
+                in_boot = 1
+            } else if (in_boot && !patched && /^[[:space:]]*\{[[:space:]]*$/) {
+                print "        Paginator::useBootstrapFive();"
+                patched = 1
+                in_boot = 0
+            }
+        }
+    ' "$provider" > "$tmp"
+    mv -f -- "$tmp" "$provider"
+}
+
+write_none_files() {
+    local target=$1
+    mkdir -p -- "$target/public/css"
+    cat << 'EOF' > "$target/public/css/app.css"
+/* Folla de estilos mínima sen dependencias externas. */
+:root {
+    color-scheme: light dark;
+    font-family: system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+}
+
+body {
+    margin: 0;
+    padding: 0 1rem 2rem;
+}
+
+.contedor {
+    max-width: 60rem;
+    margin: 0 auto;
+}
+
+.navegacion {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem 0;
+    margin-bottom: 1.5rem;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.navegacion ul {
+    list-style: none;
+    display: flex;
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+}
+
+.alerta {
+    padding: 0.75rem 1rem;
+    margin-bottom: 1rem;
+    border-radius: 0.375rem;
+    border-left: 4px solid currentColor;
+    background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.alerta-ok { color: #1b6e35; }
+.alerta-erro { color: #b42318; }
+.alerta-aviso { color: #9a5b13; }
+
+.accions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.accions form { margin: 0; }
+.erro-campo { display: block; font-size: 0.875rem; color: #b42318; }
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1rem 0;
+}
+
+th, td {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+EOF
+    write_app_js "$target"
+}
+
+patch_vite_config() {
+    local vite_file=$1 tmp
+    [[ -f $vite_file ]] || return 0
+    if grep -q "host:[[:space:]]*'0.0.0.0'" "$vite_file" || grep -q 'host:[[:space:]]*"0.0.0.0"' "$vite_file"; then
+        return 0
+    fi
+    tmp=$(mktemp "${vite_file}.XXXXXX")
+    if grep -qE '^[[:space:]]*server:[[:space:]]*\{' "$vite_file"; then
+        awk -v q="'" '
+            BEGIN { patched = 0 }
+            {
+                print
+                if (!patched && $0 ~ /^[[:space:]]*server:[[:space:]]*\{/) {
+                    print "        host: " q "0.0.0.0" q ","
+                    print "        hmr: { host: " q "localhost" q " },"
+                    patched = 1
+                }
+            }
+        ' "$vite_file" > "$tmp"
+    else
+        awk -v q="'" '
+            BEGIN { patched = 0 }
+            !patched && /^\}\);[[:space:]]*$/ {
+                print "    server: {"
+                print "        host: " q "0.0.0.0" q ","
+                print "        hmr: { host: " q "localhost" q " },"
+                print "    },"
+                patched = 1
+            }
+            { print }
+        ' "$vite_file" > "$tmp"
+    fi
+    mv -f -- "$tmp" "$vite_file"
+}
+
+write_blade_components() {
+    local target=$1 css=$2 api=$3
+    local comp_dir="$target/resources/views/components"
+    mkdir -p -- "$comp_dir"
+
+    case "$css" in
+        pico)
+            cat << 'EOF' > "$comp_dir/layout.blade.php"
+@props(['titulo' => config('app.name', 'Laravel')])
+<!DOCTYPE html>
+<html lang="gl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{{ $titulo }}</title>
+    <link rel="stylesheet" href="{{ asset('css/pico.min.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/app.css') }}">
+</head>
+<body>
+    <header class="container navegacion">
+        <nav>
+            <ul>
+                <li><strong><a href="{{ url('/') }}">{{ config('app.name', 'Laravel') }}</a></strong></li>
+            </ul>
+            @isset($nav)
+                <ul>{{ $nav }}</ul>
+            @endisset
+        </nav>
+    </header>
+
+    <main class="container">
+        {{ $slot }}
+    </main>
+
+    <script src="{{ asset('js/app.js') }}" defer></script>
+    @stack('scripts')
+</body>
+</html>
+EOF
+            cat << 'EOF' > "$comp_dir/alerta.blade.php"
+@props(['tipo' => 'ok', 'mensaxe' => null])
+@php
+    $contido = $mensaxe ?? trim((string) $slot);
+    $clases = [
+        'ok' => 'alerta alerta-ok',
+        'erro' => 'alerta alerta-erro',
+        'aviso' => 'alerta alerta-aviso',
+    ];
+    $clase = $clases[$tipo] ?? 'alerta';
+@endphp
+@if ($contido !== '')
+    <div role="alert" {{ $attributes->merge(['class' => $clase]) }}>
+        {{ $contido }}
+    </div>
+@endif
+EOF
+            ;;
+        bootstrap)
+            cat << 'EOF' > "$comp_dir/layout.blade.php"
+@props(['titulo' => config('app.name', 'Laravel')])
+<!DOCTYPE html>
+<html lang="gl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{{ $titulo }}</title>
+    <link rel="stylesheet" href="{{ asset('css/bootstrap.min.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/app.css') }}">
+</head>
+<body class="bg-light">
+    <header class="navbar navbar-expand bg-white border-bottom mb-4">
+        <div class="container">
+            <a class="navbar-brand fw-semibold" href="{{ url('/') }}">{{ config('app.name', 'Laravel') }}</a>
+            @isset($nav)
+                <ul class="navbar-nav ms-auto gap-2">{{ $nav }}</ul>
+            @endisset
+        </div>
+    </header>
+
+    <main class="container pb-5">
+        {{ $slot }}
+    </main>
+
+    <script src="{{ asset('js/app.js') }}" defer></script>
+    @stack('scripts')
+</body>
+</html>
+EOF
+            cat << 'EOF' > "$comp_dir/alerta.blade.php"
+@props(['tipo' => 'ok', 'mensaxe' => null])
+@php
+    $contido = $mensaxe ?? trim((string) $slot);
+    $clases = [
+        'ok' => 'alert alert-success',
+        'erro' => 'alert alert-danger',
+        'aviso' => 'alert alert-warning',
+    ];
+    $clase = $clases[$tipo] ?? 'alert alert-info';
+@endphp
+@if ($contido !== '')
+    <div role="alert" {{ $attributes->merge(['class' => $clase]) }}>
+        {{ $contido }}
+    </div>
+@endif
+EOF
+            ;;
+        tailwind)
+            cat << 'EOF' > "$comp_dir/layout.blade.php"
+@props(['titulo' => config('app.name', 'Laravel')])
+<!DOCTYPE html>
+<html lang="gl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{{ $titulo }}</title>
+    @if (file_exists(public_path('build/manifest.json')) || file_exists(public_path('hot')))
+        @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @endif
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+    <header class="border-b border-slate-200 bg-white">
+        <nav class="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+            <a class="text-lg font-semibold text-slate-900" href="{{ url('/') }}">{{ config('app.name', 'Laravel') }}</a>
+            @isset($nav)
+                <ul class="flex items-center gap-4 text-sm">{{ $nav }}</ul>
+            @endisset
+        </nav>
+    </header>
+
+    <main class="mx-auto max-w-5xl px-4 py-6">
+        {{ $slot }}
+    </main>
+
+    @stack('scripts')
+</body>
+</html>
+EOF
+            cat << 'EOF' > "$comp_dir/alerta.blade.php"
+@props(['tipo' => 'ok', 'mensaxe' => null])
+@php
+    $contido = $mensaxe ?? trim((string) $slot);
+    $clases = [
+        'ok' => 'mb-4 rounded-md border-l-4 border-emerald-600 bg-emerald-50 px-4 py-3 text-emerald-900',
+        'erro' => 'mb-4 rounded-md border-l-4 border-red-600 bg-red-50 px-4 py-3 text-red-900',
+        'aviso' => 'mb-4 rounded-md border-l-4 border-amber-600 bg-amber-50 px-4 py-3 text-amber-900',
+    ];
+    $clase = $clases[$tipo] ?? 'mb-4 rounded-md border-l-4 border-slate-500 bg-slate-100 px-4 py-3 text-slate-900';
+@endphp
+@if ($contido !== '')
+    <div role="alert" {{ $attributes->merge(['class' => $clase]) }}>
+        {{ $contido }}
+    </div>
+@endif
+EOF
+            ;;
+        none)
+            cat << 'EOF' > "$comp_dir/layout.blade.php"
+@props(['titulo' => config('app.name', 'Laravel')])
+<!DOCTYPE html>
+<html lang="gl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{{ $titulo }}</title>
+    <link rel="stylesheet" href="{{ asset('css/app.css') }}">
+</head>
+<body>
+    <header class="contedor navegacion">
+        <strong><a href="{{ url('/') }}">{{ config('app.name', 'Laravel') }}</a></strong>
+        @isset($nav)
+            <ul>{{ $nav }}</ul>
+        @endisset
+    </header>
+
+    <main class="contedor">
+        {{ $slot }}
+    </main>
+
+    <script src="{{ asset('js/app.js') }}" defer></script>
+    @stack('scripts')
+</body>
+</html>
+EOF
+            cat << 'EOF' > "$comp_dir/alerta.blade.php"
+@props(['tipo' => 'ok', 'mensaxe' => null])
+@php
+    $contido = $mensaxe ?? trim((string) $slot);
+    $clases = [
+        'ok' => 'alerta alerta-ok',
+        'erro' => 'alerta alerta-erro',
+        'aviso' => 'alerta alerta-aviso',
+    ];
+    $clase = $clases[$tipo] ?? 'alerta';
+@endphp
+@if ($contido !== '')
+    <div role="alert" {{ $attributes->merge(['class' => $clase]) }}>
+        {{ $contido }}
+    </div>
+@endif
+EOF
+            ;;
+    esac
+
+    local api_label='Non configurada (engádea con php artisan install:api)'
+    if [[ $api -eq 1 ]]; then
+        api_label='Activa en routes/api.php (CORS para Angular :4200)'
+    fi
+
+    cat << 'EOF' > "$target/resources/views/welcome.blade.php"
+<x-layout :titulo="config('app.name', 'Laravel')">
+    <x-alerta tipo="ok" mensaxe="Proxecto Laravel configurado en DAW Dev." />
+
+    <article>
+        <header>
+            <h1>{{ config('app.name', 'Laravel') }}</h1>
+        </header>
+
+        <table>
+            <tbody>
+                <tr>
+                    <th scope="row">Laravel</th>
+                    <td>{{ app()->version() }}</td>
+                </tr>
+                <tr>
+                    <th scope="row">PHP</th>
+                    <td>{{ PHP_VERSION }}</td>
+                </tr>
+                <tr>
+                    <th scope="row">Estilos (CSS)</th>
+                    <td>__CSS_PROFILE__</td>
+                </tr>
+                <tr>
+                    <th scope="row">Base de datos</th>
+                    <td>{{ config('database.default') }}</td>
+                </tr>
+                <tr>
+                    <th scope="row">API REST</th>
+                    <td>__API_LABEL__</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <p>
+            Edita <code>routes/web.php</code> e os compoñentes de
+            <code>resources/views/components/</code>, e executa as probas con
+            <code>php artisan test</code>.
+        </p>
+    </article>
+</x-layout>
+EOF
+
+    local tmp
+    tmp=$(mktemp "$target/resources/views/.welcome-XXXXXX")
+    awk -v css="$css" -v api="$api_label" '
+        {
+            gsub(/__CSS_PROFILE__/, css)
+            gsub(/__API_LABEL__/, api)
+            print
+        }
+    ' "$target/resources/views/welcome.blade.php" > "$tmp"
+    mv -f -- "$tmp" "$target/resources/views/welcome.blade.php"
+}
+
+patch_cors_config() {
+    local cors_file=$1 tmp
+    [[ -f $cors_file ]] || return 0
+    if grep -q 'CORS_ALLOWED_ORIGINS' "$cors_file"; then
+        return 0
+    fi
+    tmp=$(mktemp "${cors_file}.XXXXXX")
+    awk -v q="'" '
+        BEGIN { patched = 0; pat = q "allowed_origins" q "[[:space:]]*=>" }
+        !patched && $0 ~ pat {
+            print "    " q "allowed_origins" q " => array_values(array_filter(explode(" q "," q ", (string) env(" q "CORS_ALLOWED_ORIGINS" q ", " q "http://localhost:4200,http://127.0.0.1:4200" q ")))),"
+            patched = 1
+            next
+        }
+        { print }
+    ' "$cors_file" > "$tmp"
+    mv -f -- "$tmp" "$cors_file"
+}
+
+configure_mariadb() {
+    local target=$1 db_name=$2
+    local db_host="${DB_HOST:-db}"
+    local db_user="${DB_USER:-ad}"
+    local db_pass="${DB_PASSWORD:-abc123..}"
+
+    set_env_var "$target/.env" DB_CONNECTION mariadb
+    set_env_var "$target/.env" DB_HOST "$db_host"
+    set_env_var "$target/.env" DB_PORT 3306
+    set_env_var "$target/.env" DB_DATABASE "$db_name"
+    set_env_var "$target/.env" DB_USERNAME "$db_user"
+    set_env_var "$target/.env" DB_PASSWORD "$db_pass"
+
+    if command -v mariadb >/dev/null 2>&1 \
+        && MYSQL_PWD="$db_pass" mariadb --protocol=TCP -h "$db_host" -u "$db_user" "$db_name" -e 'SELECT 1' >/dev/null 2>&1; then
+        printf 'MariaDB dispoñible (%s@%s/%s): executando migracións...\n' "$db_user" "$db_host" "$db_name"
+        (cd "$target" && php artisan migrate --force --no-interaction)
+    else
+        warn "Non se puido conectar á base de datos '$db_name' en MariaDB ($db_host) como '$db_user'."
+        warn "Arranca MariaDB con 'daw-start-db' (e crea a BD '$db_name' se non é 'dwcs') e executa: cd $target && php artisan migrate"
+    fi
+}
+
+CSS_PROFILE="${DAW_LARAVEL_CSS:-pico}"
+DB_ENGINE="${DAW_LARAVEL_DB:-sqlite}"
+DB_TARGET_NAME="${DB_NAME:-dwcs}"
+LARAVEL_VERSION="${DAW_LARAVEL_VERSION:-}"
+ENABLE_API=0
+SCAFFOLD=1
+TARGET=""
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --css)
+            [[ $# -ge 2 ]] || die "Falta o argumento de --css (pico | bootstrap | tailwind | none)."
+            CSS_PROFILE=$2
+            shift 2
+            ;;
+        --db)
+            [[ $# -ge 2 ]] || die "Falta o argumento de --db (sqlite | mariadb)."
+            DB_ENGINE=$2
+            shift 2
+            ;;
+        --db-name)
+            [[ $# -ge 2 ]] || die "Falta o argumento de --db-name."
+            DB_TARGET_NAME=$2
+            shift 2
+            ;;
+        --version)
+            [[ $# -ge 2 ]] || die "Falta o argumento de --version (ex.: ^13.0)."
+            LARAVEL_VERSION=$2
+            shift 2
+            ;;
+        --api)
+            ENABLE_API=1
+            shift
+            ;;
+        --no-scaffold)
+            SCAFFOLD=0
+            shift
+            ;;
+        -h|--help)
+            show_help
+            exit 0
+            ;;
+        -*)
+            die "Opción descoñecida: $1 (usa --help)."
+            ;;
+        *)
+            [[ -z $TARGET ]] || die "Só se admite un cartafol de destino (sobra: $1)."
+            TARGET=$1
+            shift
+            ;;
+    esac
+done
+
+[[ -n $TARGET ]] || { show_help >&2; exit 2; }
+[[ ! -e $TARGET ]] || die "O destino xa existe: $TARGET"
+
+case "$CSS_PROFILE" in
+    pico|bootstrap|tailwind|none) ;;
+    *) die "Perfil --css non válido: '$CSS_PROFILE' (usa: pico, bootstrap, tailwind ou none)." ;;
+esac
+
+case "$DB_ENGINE" in
+    sqlite|mariadb) ;;
+    *) die "Motor --db non válido: '$DB_ENGINE' (usa: sqlite ou mariadb)." ;;
+esac
+
+[[ $DB_TARGET_NAME =~ ^[A-Za-z0-9_]+$ ]] || die "Nome de base de datos non válido: '$DB_TARGET_NAME' (só letras, díxitos e _)."
+
+if [[ -n $LARAVEL_VERSION && $LARAVEL_VERSION =~ [[:space:]] ]]; then
+    die "Restrición de versión non válida: '$LARAVEL_VERSION'."
+fi
+
+command -v composer >/dev/null 2>&1 || die "Non se atopou composer. Executa esta orde dentro de daw-shell ou do Dev Container."
+command -v php >/dev/null 2>&1 || die "Non se atopou php. Executa esta orde dentro de daw-shell ou do Dev Container."
+
+parent_dir=$(dirname -- "$TARGET")
+mkdir -p -- "$parent_dir"
+
+composer_args=(create-project --prefer-dist --no-interaction laravel/laravel "$TARGET")
+if [[ -n $LARAVEL_VERSION ]]; then
+    composer_args+=("$LARAVEL_VERSION")
+fi
+
+printf 'Creando proxecto Laravel en %s (css=%s, db=%s%s)...\n' \
+    "$TARGET" "$CSS_PROFILE" "$DB_ENGINE" "$( [[ $ENABLE_API -eq 1 ]] && printf ', api=si' || true )"
+composer "${composer_args[@]}"
+
+app_name=$(basename -- "$TARGET")
+if [[ $app_name =~ ^[A-Za-z0-9._-]+$ ]]; then
+    set_env_var "$TARGET/.env" APP_NAME "\"$app_name\""
+fi
+
+case "$CSS_PROFILE" in
+    pico)
+        write_pico_files "$TARGET"
+        ;;
+    bootstrap)
+        write_bootstrap_files "$TARGET"
+        ;;
+    tailwind)
+        patch_vite_config "$TARGET/vite.config.js"
+        if command -v npm >/dev/null 2>&1; then
+            printf 'Instalando dependencias de Vite e Tailwind...\n'
+            (cd "$TARGET" && npm install --no-audit --no-fund && npm run build)
+        else
+            warn "Non se atopou npm; executa 'npm install && npm run build' dentro de $TARGET."
+        fi
+        ;;
+    none)
+        write_none_files "$TARGET"
+        ;;
+esac
+
+if [[ $SCAFFOLD -eq 1 ]]; then
+    write_blade_components "$TARGET" "$CSS_PROFILE" "$ENABLE_API"
+fi
+
+if [[ $ENABLE_API -eq 1 ]]; then
+    printf 'Configurando API REST e CORS para Angular (%s)...\n' "$DEFAULT_CORS_ORIGINS"
+    (cd "$TARGET" && php artisan install:api --without-migration-prompt --no-interaction)
+    (cd "$TARGET" && php artisan config:publish cors --no-interaction)
+    patch_cors_config "$TARGET/config/cors.php"
+    set_env_var "$TARGET/.env" CORS_ALLOWED_ORIGINS "$DEFAULT_CORS_ORIGINS"
+    set_env_var "$TARGET/.env.example" CORS_ALLOWED_ORIGINS "$DEFAULT_CORS_ORIGINS"
+fi
+
+if [[ $DB_ENGINE == mariadb ]]; then
+    configure_mariadb "$TARGET" "$DB_TARGET_NAME"
+elif [[ $ENABLE_API -eq 1 ]]; then
+    (cd "$TARGET" && php artisan migrate --force --no-interaction)
+fi
+
+printf '\nProxecto listo en %s\n' "$TARGET"
+printf '  cd %s\n' "$TARGET"
+printf '  php artisan serve --host=0.0.0.0   # http://localhost:8000/\n'
+if [[ $CSS_PROFILE == tailwind ]]; then
+    printf '  npm run dev -- --host 0.0.0.0      # Vite en http://localhost:5173/\n'
+fi
+printf '  php artisan test                   # Probas automáticas\n'
