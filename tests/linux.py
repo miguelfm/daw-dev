@@ -282,7 +282,7 @@ def test_install_linux(base):
     xdg_bin = stub_xdg / 'xdg-user-dir'
     xdg_bin.write_text('#!/usr/bin/env bash\nprintf "%s/Documentos\\n" "$HOME"\n', encoding='utf-8')
     xdg_bin.chmod(0o755)
-    env_xdg = dict(os.environ, HOME=str(home_xdg), PATH=f'{stub_xdg}:{os.environ["PATH"]}')
+    env_xdg = dict(os.environ, HOME=str(home_xdg), PATH=f'{stub_xdg}:{os.environ["PATH"]}', DAW_OS='Linux')
     run('bash', str(proj_xdg / 'scripts/install-linux.sh'), '--no-commands', env=env_xdg)
     expected_html = home_xdg / 'Documentos/daw/html'
     expected_data = home_xdg / 'Documentos/daw/data'
@@ -301,7 +301,7 @@ def test_install_linux(base):
     xdg_fb = stub_fb / 'xdg-user-dir'
     xdg_fb.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$HOME"\n', encoding='utf-8')
     xdg_fb.chmod(0o755)
-    env_fb = dict(os.environ, HOME=str(home_fb), PATH=f'{stub_fb}:{os.environ["PATH"]}')
+    env_fb = dict(os.environ, HOME=str(home_fb), PATH=f'{stub_fb}:{os.environ["PATH"]}', DAW_OS='Linux')
     run('bash', str(proj_fb / 'scripts/install-linux.sh'), '--no-commands', env=env_fb)
     check('install-linux.sh falls back to ~/Documents/daw/{html,data} when xdg-user-dir returns $HOME',
           (home_fb / 'Documents/daw/html/index.php').is_file()
