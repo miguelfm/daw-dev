@@ -1194,7 +1194,7 @@ foreach(`$n in `$Number){
         Assert ($package -gt 0 -and $package -lt $origin -and $origin -lt $copy)
         # A activación recrea web se cambiou a súa definición (A31EQ28: Dev Containers reutilizaba
         # o contedor creado co compose.override.yaml anterior, sen post_start).
-        Assert ($t -match '\$webChanged=.*compose\.override\.yaml.*docker/\*.*\.devcontainer/\*' -and $t.Contains('if($Restart -or ($RestartIfChanged -and $webChanged.Count)){$status.Restarted=Restart-DawProjectWeb $Distribution}')) 'RestartIfChanged'
+        Assert ($t -match '\$webChanged=.*compose\.override\.yaml.*docker/\*.*\.devcontainer/\*' -and $t.Contains('if($result.ImageUpdated){$webChanged+=$result.ImageUpdated}') -and $t.Contains('if($Restart -or ($RestartIfChanged -and $webChanged.Count)){$status.Restarted=Restart-DawProjectWeb $Distribution}')) 'RestartIfChanged'
         $activate=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/classroom/activate.ps1'))
         Assert ($activate.Contains("'update-project.ps1') -PackageDirectory `$stage -RestartIfChanged")) 'The activation must recreate a stale web container'
         $bash=Get-DawProjectOverlayScript
@@ -1204,16 +1204,66 @@ foreach(`$n in `$Number){
     Test 'overlay copy passes path triples and must report every file' {
         $manifest=[pscustomobject]@{Files=@([pscustomobject]@{Path='compose.override.yaml';Sha256='A'*64;Mode='Replace'},[pscustomobject]@{Path='data/README.txt';Sha256='B'*64;Mode='CreateOnly'})}
         & $script:M {
-            $script:Lines=@('substituido compose.override.yaml','conservado data/README.txt','copia /home/ad/.daw/.daw-backup/x','');$script:Passed=$null
+            $script:Lines=@('imaxe ghcr.io/miguelfm/daw-php:8.6','substituido compose.override.yaml','conservado data/README.txt','copia /home/ad/.daw/.daw-backup/x','');$script:Passed=$null
             function script:Invoke-DawNative {param($File,$Arguments) $script:Passed=$Arguments;$script:Lines}
         }
         $r=Invoke-DawProjectOverlay 'linux' 'C:\ProgramData\DAW-Dev\project' $manifest
-        Assert ((@($r.Replaced) -join ',') -eq 'compose.override.yaml' -and (@($r.Kept) -join ',') -eq 'data/README.txt' -and $r.Backup -like '*/.daw-backup/x')
+        Assert ((@($r.Replaced) -join ',') -eq 'compose.override.yaml' -and (@($r.Kept) -join ',') -eq 'data/README.txt' -and $r.Backup -like '*/.daw-backup/x' -and $r.ImageUpdated -eq 'ghcr.io/miguelfm/daw-php:8.6')
         $passed=& $script:M {,$script:Passed}
         Assert (($passed[0..7] -join ' ') -eq '-d linux -u ad --cd /home/ad/.daw --exec bash')
         Assert ($passed[-6] -eq 'compose.override.yaml' -and $passed[-5] -eq ('a'*64) -and $passed[-4] -eq 'Replace' -and $passed[-1] -eq 'CreateOnly')
         & $script:M {$script:Lines=@('igual compose.override.yaml')}
         Throws {Invoke-DawProjectOverlay 'linux' 'C:\ProgramData\DAW-Dev\project' $manifest} 'non informou'
+    }
+    Test 'daw.ps1 reloads Angular and doc package images when manifest SHA256 changes' {
+        $dawPath=Join-Path $script:Repo 'windows/daw.ps1'
+        $ast=[Management.Automation.Language.Parser]::ParseFile($dawPath,[ref]$null,[ref]$null)
+        foreach($fnName in 'Get-DawPackageImageSha256','Sync-DawPackageImage'){
+            $fn=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName},$false)
+            Assert ($null -ne $fn) "Missing $fnName"
+            . ([scriptblock]::Create($fn.Extent.Text))
+        }
+        $pkg=Join-Path $script:Temp 'pkg-img-refresh'
+        New-Item -ItemType Directory -Path $pkg -Force|Out-Null
+        $archive=Join-Path $pkg 'daw-angular.tar.gz'
+        [IO.File]::WriteAllText($archive,'angular-v2')
+        $sha=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+        Write-DawState (Join-Path $pkg 'manifest.json') @{Images=@([pscustomobject]@{Name='ghcr.io/miguelfm/daw-angular:22';File='daw-angular.tar.gz';Sha256=$sha})}
+        Assert ((Get-DawPackageImageSha256 $archive) -ceq $sha.ToLowerInvariant())
+
+        $ProjectPath='/home/ad/.daw'
+        $wslArgs=@('-d','linux','-u','ad')
+        $script:StampOnDisk='0'*64
+        $script:LoadCalls=0
+        function wsl.exe {
+            $joined=$args -join ' '
+            if($joined.Contains('DAW_STAMP_SHA=')){
+                $m=[regex]::Match($joined,'DAW_STAMP_SHA=([0-9a-f]{64})')
+                $global:LASTEXITCODE=if($m.Success -and $m.Groups[1].Value -eq $script:StampOnDisk){0}else{1}
+                return
+            }
+            if($joined.Contains('wslpath -u')){
+                $global:LASTEXITCODE=0
+                return '/mnt/c/ProgramData/DAW-Dev/daw-angular.tar.gz'
+            }
+            if($joined.Contains('docker load -i')){
+                $script:LoadCalls++
+                $global:LASTEXITCODE=0
+                return
+            }
+            if($joined.Contains('printf "%s\n"')){
+                $script:StampOnDisk=$args[-2]
+                $global:LASTEXITCODE=0
+                return
+            }
+            $global:LASTEXITCODE=0
+        }
+        # Stale stamp -> reloads archive and writes new stamp.
+        $null=Sync-DawPackageImage -ImageNames @('ghcr.io/miguelfm/daw-angular:22') -ArchivePath $archive -StampName 'angular' -Label 'the Angular image'
+        Assert ($script:LoadCalls -eq 1 -and $script:StampOnDisk -ceq $sha.ToLowerInvariant()) "Loads=$($script:LoadCalls) Stamp=$($script:StampOnDisk)"
+        # Same SHA256 on next start -> skips reload.
+        $null=Sync-DawPackageImage -ImageNames @('ghcr.io/miguelfm/daw-angular:22') -ArchivePath $archive -StampName 'angular' -Label 'the Angular image'
+        Assert ($script:LoadCalls -eq 1) "Unexpected reload: $($script:LoadCalls)"
     }
     # The installer and the project updater share the task runner; both must keep its guarantees.
     foreach($kind in @('install','project','verify')){

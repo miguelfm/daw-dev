@@ -125,13 +125,27 @@ with tempfile.TemporaryDirectory(prefix='daw-overlay-') as tmp:
     assert r.returncode != 0 and 'SHA256' in r.stderr and snapshot(project86) == before86, r.stderr
     r, calls = run(root86, src86, project86, image=image, archive=(str(archive), digest(archive)))
     assert r.returncode == 0 and ['image', 'load', '--input', str(archive)] in calls, r.stderr
+    assert f'imaxe {image}' in r.stdout.splitlines(), r.stdout
+    assert (project86 / '.daw-web-image.sha256').read_text().strip() == digest(archive)
     assert calls[0][4] == str(src86 / 'compose.yaml') and '--env-file' not in calls[0], calls
     assert any(call[:1] == ['run'] and image in call for call in calls), calls
     # The .env belongs to the account: the copy never changes it.
     assert env_file.read_text() == env and env_file.stat().st_mode & 0o777 == 0o600
+    # Same package archive SHA256: skip docker image load.
+    r, calls = run(root86, src86, project86, image=image, archive=(str(archive), digest(archive)))
+    assert r.returncode == 0 and not any(call[:2] in (['image', 'load'], ['image', 'pull']) for call in calls), calls
+    assert f'imaxe {image}' not in r.stdout.splitlines(), r.stdout
+    # Without an archive in the package, an already-loaded image is kept.
     r, calls = run(root86, src86, project86, image=image)
     assert r.returncode == 0 and not any(call[:2] in (['image', 'load'], ['image', 'pull']) for call in calls), calls
-    count += 1; print('PASS PHP 8.6 is loaded once from the verified archive and .env is kept')
+    # Updated archive with the same tag (:8.6, e.g. Xdebug 3.6.0 or Node 26/Hurl): reload offline by SHA256.
+    archive2 = root86 / 'daw-dev-php86-v2.tar.gz'
+    archive2.write_bytes(b'docker image archive v2 with xdebug 3.6.0')
+    r, calls = run(root86, src86, project86, image=image, archive=(str(archive2), digest(archive2)))
+    assert r.returncode == 0 and ['image', 'load', '--input', str(archive2)] in calls, (r.stderr, calls)
+    assert f'imaxe {image}' in r.stdout.splitlines(), r.stdout
+    assert (project86 / '.daw-web-image.sha256').read_text().strip() == digest(archive2)
+    count += 1; print('PASS PHP 8.6 loads once per archive SHA256, reloads on updated archive and keeps .env')
 
     # A model before 27-11-2026 has the image as dwcs-php:8.6-ad: offline, it is renamed.
     rootp, srcp, projectp = fixture('previous-image')

@@ -22,7 +22,7 @@ servidores nin bases de datos no equipo.
   [preparación dos equipos (administración)](docs/wsl2-administracion.md),
   [instalación e uso](docs/wsl2-alumnado.md) e
   [lanzadores e acceso aos ficheiros](docs/windows11-contedores.md).
-- **Aulas con contas persoais:** [despregamento remoto desde o profesor, distribución `linux`, execución paralela e soporte para aulas compartidas](docs/aula-windows11.md).
+- **Aulas con contas persoais:** [despregamento remoto desde o profesor](docs/aula-windows11.md) e [guía rápida de actualización segura da aula](docs/actualizacion-aula.md) (scripts, imaxes Docker por SHA-256 e extensións sen reinstalar WSL).
 - **Xestión gráfica opcional:** [Portainer CE en Debian/WSL2](docs/wsl2-alumnado.md#portainer-ce-xestión-gráfica-opcional),
   para xestionar Docker desde o navegador en <https://localhost:9443>.
 - VS Code coa extensión **PHP Debug** (`xdebug.php-debug`). Ao abrir o proxecto, VS Code propón as extensións recomendadas. Se desexas executar o editor dentro do contedor, require a extensión **Dev Containers** (`ms-vscode-remote.remote-containers`).
@@ -562,4 +562,4 @@ paquete e o modelo, conservan o modo baixo demanda, verifican o IDE e esperan o 
 alumno. Desde o 26/11/2026 a instalación DAW Dev (distribución `linux`; desde o 27/11/2026, a contorna en
 `~/.daw` e o código web en `~/html`) substitúe sen migración a anterior: os paquetes antigos non se reutilizan. Véxase o [README dos scripts de aula](windows/classroom/README.md).
 
-Ver [solucións, actualización de paquetes e recuperación](docs/aula-correccions-20261113.md), [despregamento na aula 34 do 18/11/2026](docs/aula-despregamento-20261118.md), [despregamento na aula 31 do 19/11/2026](docs/aula-despregamento-20261119-aula31.md), [guía da aula](docs/aula-windows11.md), [guía de DAW Dev](docs/guia-daw-dev.md), [Laravel para DWCS](docs/guia-laravel-alumnado.md), [Angular para DWCC](docs/guia-angular-alumnado.md) e as probas `tests/classroom.ps1`, `tests/overlay.py`, `tests/webroot.py`, `tests/codeserver.py`, `tests/projectmove.py`, `tests/devcontainer.py` e `tests/linux.py`.
+Ver [solucións, actualización de paquetes e recuperación](docs/aula-correccions-20261113.md), [guía de actualización segura da aula](docs/actualizacion-aula.md), [despregamento na aula 34 do 18/11/2026](docs/aula-despregamento-20261118.md), [despregamento na aula 31 do 19/11/2026](docs/aula-despregamento-20261119-aula31.md), [guía da aula](docs/aula-windows11.md), [guía de DAW Dev](docs/guia-daw-dev.md), [Laravel para DWCS](docs/guia-laravel-alumnado.md), [Angular para DWCC](docs/guia-angular-alumnado.md) e as probas `tests/classroom.ps1`, `tests/overlay.py`, `tests/webroot.py`, `tests/codeserver.py`, `tests/projectmove.py`, `tests/devcontainer.py` e `tests/linux.py`.

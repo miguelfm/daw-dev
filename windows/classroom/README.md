@@ -1,7 +1,7 @@
 # Despregamento na aula
 
 Scripts para preparar o paquete no equipo do profesor e despregalo nos postos.
-O procedemento completo está na [guía de despregamento](../../docs/aula-windows11.md).
+O procedemento completo está na [guía de despregamento](../../docs/aula-windows11.md), e os comandos de mantemento e actualización segura de toda a aula na [guía de actualización da aula](../../docs/actualizacion-aula.md).
 
 | Script | Uso |
 |---|---|

@@ -7,6 +7,8 @@ Con `-Classroom 31 -Number 1` as mesmas ferramentas apuntan só ao equipo 01 da 
 
 Desde o 26/11/2026 o paquete chámase **DAW Dev** e substitúe sen migración a instalación anterior (DAW-Aula, distribución `Debian`, proxecto en `~/proxectos/daw-dev`): véxase [pasar á instalación DAW Dev](#pasar-á-instalación-daw-dev). Os paquetes anteriores non se poden reutilizar.
 
+O procedemento de posta en marcha inicial descríbese abaixo. Para o día a día e futuras actualizacións de scripts, imaxes Docker (`daw-php:8.6`, `daw-angular:22`, `daw-doc-*`) ou extensións de VS Code sen reinstalar WSL, consulta a [guía rápida de actualización segura da aula](actualizacion-aula.md).
+
 O despregamento do 18/11/2026 na aula 34 descríbese en [despregamento na aula 34](aula-despregamento-20261118.md), e a intervención na aula 31 do 19/11/2026 descríbese en [despregamento na aula 31](aula-despregamento-20261119-aula31.md), incluíndo o modelo de aula compartida baixo demanda, a coexistencia con alumnos conectados e a resolución de incidencias DNS locais. Se un posto responde por Veyon pero non por WinRM, comprobar tamén que o seu nome DNS resolva á súa IP da aula: os scripts usan o nome e Kerberos.
 
 ## Como funciona

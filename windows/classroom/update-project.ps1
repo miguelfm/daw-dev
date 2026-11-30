@@ -38,7 +38,7 @@ New-Item -ItemType Directory -Path $stateDir -Force|Out-Null
 # O mesmo bloqueo que a instalación: nunca se executan as dúas á vez na mesma conta.
 $lock=[IO.File]::Open((Join-Path $stateDir $stateFiles.Lock),'OpenOrCreate','ReadWrite','None')
 $statusPath=Join-Path $stateDir $stateFiles.Project
-$status=[ordered]@{Schema=2;RequestId=$RequestId;User=$identity.Name;UserSid=$identity.User.Value;Distribution=$Distribution;Phase='Running';StartedUtc=[DateTime]::UtcNow.ToString('o');Success=$false;Error=$null;Revision=$null;Created=@();Replaced=@();Unchanged=@();Kept=@();Backup=$null;Restarted=$false;ProjectMoved=$false}
+$status=[ordered]@{Schema=2;RequestId=$RequestId;User=$identity.Name;UserSid=$identity.User.Value;Distribution=$Distribution;Phase='Running';StartedUtc=[DateTime]::UtcNow.ToString('o');Success=$false;Error=$null;Revision=$null;Created=@();Replaced=@();Unchanged=@();Kept=@();Backup=$null;ImageUpdated=$null;Restarted=$false;ProjectMoved=$false}
 $transcriptStarted=$false
 try{
     Write-DawState $statusPath $status
@@ -52,8 +52,9 @@ try{
     # Unha conta que aínda non repetiu a activación ten o proxecto en ~/daw (ou en ~/workspace).
     $status.ProjectMoved=Move-DawProjectDirectory $Distribution
     $result=Invoke-DawProjectOverlay $Distribution $PackageDirectory $manifest
-    foreach($name in @('Created','Replaced','Unchanged','Kept','Backup')){$status[$name]=$result.$name}
+    foreach($name in @('Created','Replaced','Unchanged','Kept','Backup','ImageUpdated')){$status[$name]=$result.$name}
     $webChanged=@(@($result.Created)+@($result.Replaced)|Where-Object {$_ -in @('compose.yaml','compose.override.yaml') -or $_ -like 'docker/*' -or $_ -like '.devcontainer/*' -or $_ -like 'html/.devcontainer/*' -or $_ -eq 'scripts/laravel-new.sh'})
+    if($result.ImageUpdated){$webChanged+=$result.ImageUpdated}
     if($Restart -or ($RestartIfChanged -and $webChanged.Count)){$status.Restarted=Restart-DawProjectWeb $Distribution}
     $status.Success=$true
     Write-Output "Proxecto $RequestId actualizado á revisión $($manifest.Revision)."

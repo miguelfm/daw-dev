@@ -258,6 +258,40 @@ function Initialize-DawCodeCache([string]$CodeExe, [switch]$ForContainer) {
     }
 }
 
+function Get-DawPackageImageSha256([string]$ArchivePath) {
+    if (-not $ArchivePath) { return $null }
+    $dir = Split-Path -Parent $ArchivePath
+    $leaf = Split-Path -Leaf $ArchivePath
+    $manifestPath = Join-Path $dir 'manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { return $null }
+    try {
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($manifest -and $manifest.PSObject.Properties['Images']) {
+            $entry = @($manifest.Images | Where-Object { $_.File -ieq $leaf }) | Select-Object -First 1
+            if ($entry -and $entry.Sha256 -match '^[0-9a-fA-F]{64}$') { return $entry.Sha256.ToLowerInvariant() }
+        }
+    } catch { }
+    return $null
+}
+
+function Sync-DawPackageImage([string[]]$ImageNames, [string]$ArchivePath, [string]$StampName, [string]$Label) {
+    if (-not $ArchivePath -or -not (Test-Path -LiteralPath $ArchivePath -PathType Leaf)) { return }
+    $expectedSha = Get-DawPackageImageSha256 $ArchivePath
+    $stampFile = if ($expectedSha -and $ProjectPath.StartsWith('/')) { $ProjectPath.TrimEnd('/') + "/.daw-image-$StampName.sha256" } else { '' }
+    # A redirección vai en sh: en PowerShell 5.1, redirixir stderr dun programa con Stop é un erro.
+    # Se falta a imaxe ou cambiou o SHA256 no manifesto do paquete, recárgase sen Internet.
+    $check = 'found=0; for img in "$@"; do docker image inspect "$img" >/dev/null 2>&1 && { found=1; break; }; done; test "$found" = 1 && { test -z "$DAW_STAMP_SHA" || { test -f "$DAW_STAMP_FILE" && test "$(cat "$DAW_STAMP_FILE" 2>/dev/null)" = "$DAW_STAMP_SHA"; }; }'
+    & wsl.exe @wslArgs --exec env "DAW_STAMP_FILE=$stampFile" "DAW_STAMP_SHA=$expectedSha" sh -c $check sh @ImageNames
+    if ($LASTEXITCODE -eq 0) { return }
+    Write-Output "Loading $Label from the classroom package..."
+    $linuxArchive = ((& wsl.exe @wslArgs --exec wslpath -u $ArchivePath) -join '').Trim()
+    & wsl.exe @wslArgs --exec docker load -i $linuxArchive
+    if ($LASTEXITCODE -ne 0) { throw "Could not load $Label." }
+    if ($stampFile) {
+        & wsl.exe @wslArgs --exec sh -c 'printf "%s\n" "$1" > "$2"' sh $expectedSha $stampFile
+    }
+}
+
 # Repón os lanzadores daw-* que falten e o PATH, sen tocar os existentes: unha instalación
 # anterior recibe así as ordes novas (como daw-activate) ao usar calquera delas.
 $launcherInstaller = Join-Path $PSScriptRoot 'install-daw-commands.ps1'
@@ -453,25 +487,13 @@ if ($dawAction -eq 'start-frontend') {
         New-Item -ItemType Directory -Force -Path (Join-Path $ProjectPath 'angular'), (Join-Path $ProjectPath 'docker\angular') | Out-Null
         [IO.File]::WriteAllText((Join-Path $ProjectPath 'docker\angular\ssh-key.pub'), $pub + "`n", (New-Object Text.UTF8Encoding($false)))
     }
-    # A redirección vai en sh: en PowerShell 5.1, redirixir stderr dun programa con Stop é un erro.
-    & wsl.exe @wslArgs --exec sh -c 'docker image inspect "$1" >/dev/null 2>&1 || docker image inspect "$2" >/dev/null 2>&1' sh @angularImages
-    if ($LASTEXITCODE -ne 0 -and $angularArchive -and (Test-Path -LiteralPath $angularArchive)) {
-        Write-Output 'Loading the Angular image from the classroom package (only the first time)...'
-        $linuxArchive = ((& wsl.exe @wslArgs --exec wslpath -u $angularArchive) -join '').Trim()
-        & wsl.exe @wslArgs --exec docker load -i $linuxArchive
-        if ($LASTEXITCODE -ne 0) { throw 'Could not load the Angular image.' }
-    }
+    Sync-DawPackageImage -ImageNames $angularImages -ArchivePath $angularArchive -StampName 'angular' -Label 'the Angular image'
 }
 if ($dawAction -eq 'start-doc') {
     foreach ($image in $docImages.Keys) {
         $archive = Join-Path $docArchiveDirectory $docImages[$image]
-        & wsl.exe @wslArgs --exec sh -c 'docker image inspect $1 >/dev/null 2>&1' sh $image
-        if ($LASTEXITCODE -ne 0 -and (Test-Path -LiteralPath $archive)) {
-            Write-Output "Loading $image from the classroom package (only the first time)..."
-            $linuxArchive = ((& wsl.exe @wslArgs --exec wslpath -u $archive) -join '').Trim()
-            & wsl.exe @wslArgs --exec docker load -i $linuxArchive
-            if ($LASTEXITCODE -ne 0) { throw "Could not load $image." }
-        }
+        $stampName = ($docImages[$image] -replace '\.tar\.gz$', '')
+        Sync-DawPackageImage -ImageNames @($image) -ArchivePath $archive -StampName $stampName -Label $image
     }
 }
 # scripts/daw.sh decide como arrancar cada servizo (por exemplo, non recrea un Dev Container

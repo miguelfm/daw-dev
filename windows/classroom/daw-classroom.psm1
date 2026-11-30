@@ -1348,7 +1348,14 @@ if grep -Fxq "$web_image" <<< "$images"; then
     if ! docker image inspect "$web_image" >/dev/null 2>&1 && docker image inspect "$previous_image" >/dev/null 2>&1; then
         docker image tag "$previous_image" "$web_image" || fail 'Non se puido renomear a imaxe PHP anterior.'
     fi
+    image_stamp=$project/.daw-web-image.sha256
+    need_image=0
     if ! docker image inspect "$web_image" >/dev/null 2>&1; then
+        need_image=1
+    elif [[ $archive != - && ( ! -f $image_stamp || $(cat "$image_stamp" 2>/dev/null) != "$archive_sha" ) ]]; then
+        need_image=1
+    fi
+    if [[ $need_image -eq 1 ]]; then
         if [[ $archive != - ]]; then
             [[ $archive == /* ]] || archive=$(wslpath -u "$archive")
             [[ -f $archive && ! -L $archive && $(digest "$archive") == "$archive_sha" ]] \
@@ -1363,6 +1370,12 @@ if grep -Fxq "$web_image" <<< "$images"; then
     docker run --rm --pull never --network none --user ad --entrypoint sh "$web_image" -ec \
         'test "$HOME" = /home/ad && ! id dev >/dev/null 2>&1 && test ! -e /home/dev && test ! -L /home/dev' \
         || fail 'A imaxe PHP non ten a conta ad limpa. Non se cambiou o proxecto.'
+    if [[ $need_image -eq 1 ]]; then
+        if [[ $archive != - ]]; then
+            printf '%s\n' "$archive_sha" > "$image_stamp"
+        fi
+        echo "imaxe $web_image"
+    fi
 fi
 for ((i = 0; i < ${#args[@]}; i += 3)); do
     rel=${args[i]} sha=${args[i+1]} mode=${args[i+2]}
@@ -1417,7 +1430,7 @@ function Invoke-DawProjectOverlay {
     else{$arguments+=@('-','-')}
     $files=@($Manifest.Files)
     foreach($entry in $files){$arguments+=@([string]$entry.Path,$entry.Sha256.ToLowerInvariant(),[string]$entry.Mode)}
-    $result=[ordered]@{Created=@();Replaced=@();Unchanged=@();Kept=@();Backup=$null}
+    $result=[ordered]@{Created=@();Replaced=@();Unchanged=@();Kept=@();Backup=$null;ImageUpdated=$null}
     foreach($line in @(Invoke-DawNative 'wsl.exe' $arguments)){
         switch -Regex ($line.Trim()){
             '^creado (.+)$' {$result.Created+=$matches[1]}
@@ -1425,6 +1438,7 @@ function Invoke-DawProjectOverlay {
             '^igual (.+)$' {$result.Unchanged+=$matches[1]}
             '^conservado (.+)$' {$result.Kept+=$matches[1]}
             '^copia (.+)$' {$result.Backup=$matches[1]}
+            '^imaxe (.+)$' {$result.ImageUpdated=$matches[1]}
         }
     }
     $reported=@($result.Created)+@($result.Replaced)+@($result.Unchanged)+@($result.Kept)
