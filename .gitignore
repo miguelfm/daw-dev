@@ -13,3 +13,5 @@ angular/*
 docker/angular/*.pub
 __pycache__/
 *.pyc
+# Metadatos que crea Windows ao copiar ficheiros descargados a WSL
+*:Zone.Identifier
