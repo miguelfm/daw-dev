@@ -500,6 +500,7 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
 | Os acentos saen mal (`Ã¡`) | Engade `charset=utf8mb4` no DSN de PDO e `SET NAMES utf8mb4;` nos `.sql`. Se os datos xa se gardaron mal, hai que volver cargalos. |
 | Cambiei un `.sql` de `init/` e non se aplica | Só se executan coa BD baleira: `docker compose down -v && docker compose up -d`. |
 | Ficheiros de `www/` propiedade de root (Linux) | Axusta `USER_UID`/`USER_GID` no `.env` e `docker compose build`. Para arranxar os xa creados: `sudo chown -R $USER: www`. |
+| VS Code avisa de `docker command not found` (`spawn docker ENOENT`) con Docker en marcha | VS Code está intentando reabrir un Dev Container dun cartafol que xa non existe (por exemplo, tras mover a raíz web ou reinstalar). Abre a contorna actual con `daw-code` → **Reopen in Container** e borra a entrada antiga en `Ctrl+R` (*Open Recent*). En Linux/macOS, `install-linux.sh` e `daw-code` limpan automaticamente esas referencias obsoletas de DAW Dev cando VS Code está pechado. |
 
 ## Estrutura
 

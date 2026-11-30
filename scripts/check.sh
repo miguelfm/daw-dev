@@ -57,6 +57,15 @@ grep -qi microsoft /proc/version 2>/dev/null && echo "WSL2 detectado"
 echo "Usuario: $(id -un) (uid $(id -u))"
 docker version --format 'Docker Engine {{.Server.Version}}' 2>/dev/null || { fallo "Docker non responde"; exit 1; }
 docker compose version
+if command -v python3 >/dev/null 2>&1; then
+    stale_vscode=$(python3 scripts/daw_helpers.py prune-vscode-stale --check-only 2>/dev/null || true)
+    if [[ -n $stale_vscode ]]; then
+        while IFS= read -r stale_path; do
+            [[ -n $stale_path ]] || continue
+            aviso "VS Code lembra un Dev Container nun cartafol inexistente ($stale_path): ao abrilo pode mostrar «docker command not found»; abre a contorna con daw-code"
+        done <<< "$stale_vscode"
+    fi
+fi
 
 seccion "Arranque"
 # Os contedores dos servizos anteriores ao 27-11-2026 ocuparían os portos.

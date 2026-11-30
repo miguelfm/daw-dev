@@ -244,6 +244,15 @@ Para depurar unha petición con Xdebug desde VS Code dentro do contedor:
   do Dev Container parouse, por exemplo cun `daw-stop`. Preme **Reload Window**
   e, se non conecta, `F1` → **Dev Containers: Reopen in Container**: o contedor
   arranca de novo, cos teus ficheiros.
+- **VS Code avisa de «docker command not found» (ou `spawn docker ENOENT`)
+  aínda con Docker instalado e en marcha.** Ocorre cando VS Code tenta reabrir
+  un Dev Container dun cartafol que xa non existe (por exemplo, tras mover a
+  raíz web ou reinstalar a contorna). Non fai falta reinstalar Docker: abre a
+  contorna actual con `daw-code` → **Reopen in Container** (ou `daw-code
+  -Container` en Windows) e elimina as entradas antigas en **File → Open
+  Recent** (`Ctrl+R`). En Linux e macOS, `./scripts/install-linux.sh` e
+  `daw-code` limpan automaticamente esas referencias obsoletas de DAW Dev cando
+  VS Code está pechado.
 - **O terminal non recoñece `daw-start`.** Abre un terminal novo. En Linux,
   comproba que `~/.local/bin` está no `PATH` ou volve executar
   `./scripts/install-daw-commands.sh`. Na aula (Windows), escolle **DAW Dev →

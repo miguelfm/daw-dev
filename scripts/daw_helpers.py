@@ -11,10 +11,12 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.parse
 import urllib.request
 
 
@@ -330,12 +332,327 @@ def cmd_update_ssh_config(args):
         config.chmod(0o600)
 
 
+def _parse_devcontainer_uri(uri: str):
+    """Return (host_path, container_path) for a local POSIX dev-container URI, or (None, None)."""
+    if not isinstance(uri, str):
+        return None, None
+    match = re.match(r'^vscode-remote://dev-container(?:%2[bB]|\+)([0-9a-fA-F]+)(/.*)?$', uri)
+    if match:
+        hex_part, raw_container = match.group(1), match.group(2) or ''
+    else:
+        auth_match = re.match(r'^dev-container\+([0-9a-fA-F]+)$', uri)
+        if not auth_match:
+            return None, None
+        hex_part, raw_container = auth_match.group(1), ''
+    try:
+        payload = json.loads(bytes.fromhex(hex_part).decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        return None, None
+    if not isinstance(payload, dict):
+        return None, None
+    host_path = payload.get('hostPath')
+    if not isinstance(host_path, str) or not host_path.startswith('/'):
+        return None, None
+    return host_path, urllib.parse.unquote(raw_container).rstrip('/')
+
+
+def _is_daw_container_path(container_path: str) -> bool:
+    p = container_path.rstrip('/')
+    return p in ('/home/ad/html', '/home/ad/daw') or p.startswith('/home/ad/html/') or p.startswith('/home/ad/daw/')
+
+
+def _is_vscode_running(vscode_dir: Path) -> bool:
+    def pid_alive(pid: int) -> bool:
+        if pid <= 0:
+            return False
+        try:
+            os.kill(pid, 0)
+            return True
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+
+    lock = vscode_dir / 'code.lock'
+    if lock.is_file():
+        try:
+            if pid_alive(int(lock.read_text(encoding='utf-8').strip())):
+                return True
+        except (OSError, ValueError):
+            pass
+
+    singleton = vscode_dir / 'SingletonLock'
+    if singleton.is_symlink():
+        try:
+            target = os.readlink(singleton)
+            if pid_alive(int(target.rsplit('-', 1)[-1])):
+                return True
+        except (OSError, ValueError):
+            pass
+
+    return False
+
+
+def _file_uris_for(host_path: str) -> set:
+    uris = {f'file://{host_path}'}
+    try:
+        uris.add(Path(host_path).as_uri())
+    except ValueError:
+        pass
+    return uris
+
+
+def _stale_window_host_path(win, *, daw_only: bool):
+    if not isinstance(win, dict):
+        return None
+    for candidate in (win.get('folder'), win.get('remoteAuthority')):
+        host_path, container_path = _parse_devcontainer_uri(candidate)
+        if not host_path:
+            continue
+        if daw_only and not _is_daw_container_path(container_path):
+            continue
+        if not Path(host_path).exists():
+            return host_path
+    return None
+
+
+def _default_vscode_dirs():
+    home = Path.home()
+    if sys.platform == 'darwin':
+        vscode_dir = home / 'Library' / 'Application Support' / 'Code'
+    else:
+        xdg_cfg = os.environ.get('XDG_CONFIG_HOME')
+        vscode_dir = (Path(xdg_cfg) if xdg_cfg else home / '.config') / 'Code'
+    return vscode_dir, home / '.vscode-shared'
+
+
+def cmd_prune_vscode_stale(args):
+    """Detect or prune VS Code Dev Container references whose host folder no longer exists.
+
+    When VS Code tries to reopen a Dev Container whose hostPath was deleted (e.g. after moving
+    WWW_DIR), Node.js spawn('docker', ..., {cwd: hostPath}) fails with 'spawn docker ENOENT' and
+    Dev Containers misleadingly shows 'docker command not found'.
+    """
+    check_only = False
+    quiet = False
+    vscode_dir, shared_dir = _default_vscode_dirs()
+
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == '--check-only':
+            check_only = True
+            i += 1
+        elif arg == '--quiet':
+            quiet = True
+            i += 1
+        elif arg == '--vscode-dir' and i + 1 < len(args):
+            vscode_dir = Path(args[i + 1])
+            i += 2
+        elif arg == '--shared-dir' and i + 1 < len(args):
+            shared_dir = Path(args[i + 1])
+            i += 2
+        else:
+            sys.exit(
+                'Uso: daw_helpers.py prune-vscode-stale [--check-only] [--quiet] '
+                '[--vscode-dir DIR] [--shared-dir DIR]'
+            )
+
+    storage_path = vscode_dir / 'User' / 'globalStorage' / 'storage.json'
+    storage_data = None
+    if storage_path.is_file():
+        try:
+            parsed = json.loads(storage_path.read_text(encoding='utf-8'))
+            if isinstance(parsed, dict):
+                storage_data = parsed
+        except (OSError, ValueError):
+            storage_data = None
+
+    if check_only:
+        if not storage_data:
+            return
+        win_state = storage_data.get('windowsState')
+        if not isinstance(win_state, dict):
+            return
+        candidates = []
+        if isinstance(win_state.get('lastActiveWindow'), dict):
+            candidates.append(win_state['lastActiveWindow'])
+        opened = win_state.get('openedWindows')
+        if isinstance(opened, list):
+            candidates.extend(w for w in opened if isinstance(w, dict))
+        found = []
+        for win in candidates:
+            host_path = _stale_window_host_path(win, daw_only=False)
+            if host_path and host_path not in found:
+                found.append(host_path)
+        for path in found:
+            print(path)
+        return
+
+    # Collect stale DAW Dev hostPaths across storage.json and recent-paths DBs.
+    stale_paths = []
+
+    def remember_stale(uri: str):
+        host_path, container_path = _parse_devcontainer_uri(uri)
+        if host_path and _is_daw_container_path(container_path) and not Path(host_path).exists():
+            if host_path not in stale_paths:
+                stale_paths.append(host_path)
+            return True
+        return False
+
+    if storage_data:
+        win_state = storage_data.get('windowsState')
+        if isinstance(win_state, dict):
+            last_win = win_state.get('lastActiveWindow')
+            if isinstance(last_win, dict):
+                remember_stale(last_win.get('folder'))
+            opened = win_state.get('openedWindows')
+            if isinstance(opened, list):
+                for win in opened:
+                    if isinstance(win, dict):
+                        remember_stale(win.get('folder'))
+        assoc = storage_data.get('profileAssociations')
+        if isinstance(assoc, dict) and isinstance(assoc.get('workspaces'), dict):
+            for key in assoc['workspaces']:
+                remember_stale(key)
+
+    state_dbs = [
+        shared_dir / 'sharedStorage' / 'state.vscdb',
+        vscode_dir / 'User' / 'globalStorage' / 'state.vscdb',
+    ]
+    for db_path in state_dbs:
+        if not db_path.is_file():
+            continue
+        try:
+            ro_uri = f"file:{urllib.parse.quote(str(db_path), safe='/')}?mode=ro"
+            conn = sqlite3.connect(ro_uri, uri=True, timeout=2.0)
+            try:
+                row = conn.execute(
+                    "SELECT value FROM ItemTable WHERE key = 'history.recentlyOpenedPathsList'"
+                ).fetchone()
+            finally:
+                conn.close()
+            if row and row[0]:
+                hist = json.loads(row[0])
+                for entry in (hist.get('entries') or []) if isinstance(hist, dict) else []:
+                    if isinstance(entry, dict):
+                        remember_stale(entry.get('folderUri'))
+        except (OSError, ValueError, sqlite3.Error):
+            continue
+
+    if not stale_paths:
+        return
+
+    if _is_vscode_running(vscode_dir):
+        if not quiet:
+            joined = ', '.join(stale_paths)
+            print(
+                f'Aviso: VS Code está aberto e garda referencias a Dev Containers eliminados ({joined}). '
+                'Se ao abrir VS Code aparece «docker command not found», abre a contorna actual con '
+                'daw-code ou pecha VS Code e volve executar ./scripts/install-linux.sh.',
+                file=sys.stderr,
+            )
+        return
+
+    stale_file_uris = set()
+    for p in stale_paths:
+        stale_file_uris.update(_file_uris_for(p))
+
+    def is_stale_uri(uri: str) -> bool:
+        if not isinstance(uri, str):
+            return False
+        if uri in stale_file_uris:
+            return True
+        host_path, container_path = _parse_devcontainer_uri(uri)
+        return bool(host_path and _is_daw_container_path(container_path) and not Path(host_path).exists())
+
+    changed_any = False
+
+    if storage_data is not None:
+        storage_changed = False
+        win_state = storage_data.get('windowsState')
+        if isinstance(win_state, dict):
+            last_win = win_state.get('lastActiveWindow')
+            if isinstance(last_win, dict) and _stale_window_host_path(last_win, daw_only=True):
+                win_state.pop('lastActiveWindow', None)
+                storage_changed = True
+            opened = win_state.get('openedWindows')
+            if isinstance(opened, list):
+                new_opened = [w for w in opened if not _stale_window_host_path(w, daw_only=True)]
+                if len(new_opened) != len(opened):
+                    win_state['openedWindows'] = new_opened
+                    storage_changed = True
+        assoc = storage_data.get('profileAssociations')
+        if isinstance(assoc, dict) and isinstance(assoc.get('workspaces'), dict):
+            ws = assoc['workspaces']
+            new_ws = {k: v for k, v in ws.items() if not is_stale_uri(k)}
+            if len(new_ws) != len(ws):
+                assoc['workspaces'] = new_ws
+                storage_changed = True
+
+        if storage_changed:
+            try:
+                mode = storage_path.stat().st_mode & 0o777
+                fd, tmp_name = tempfile.mkstemp(prefix='.storage.', suffix='.tmp', dir=storage_path.parent)
+                try:
+                    with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                        json.dump(storage_data, handle, indent=4, ensure_ascii=False)
+                        handle.write('\n')
+                    os.chmod(tmp_name, mode)
+                    os.replace(tmp_name, storage_path)
+                    changed_any = True
+                except Exception:
+                    try:
+                        os.unlink(tmp_name)
+                    except OSError:
+                        pass
+                    raise
+            except OSError:
+                pass
+
+    for db_path in state_dbs:
+        if not db_path.is_file():
+            continue
+        try:
+            conn = sqlite3.connect(str(db_path), timeout=2.0)
+            try:
+                row = conn.execute(
+                    "SELECT value FROM ItemTable WHERE key = 'history.recentlyOpenedPathsList'"
+                ).fetchone()
+                if not row or not row[0]:
+                    continue
+                hist = json.loads(row[0])
+                if not isinstance(hist, dict) or not isinstance(hist.get('entries'), list):
+                    continue
+                entries = hist['entries']
+                new_entries = [
+                    e for e in entries
+                    if not (isinstance(e, dict) and is_stale_uri(e.get('folderUri')))
+                ]
+                if len(new_entries) != len(entries):
+                    hist['entries'] = new_entries
+                    conn.execute(
+                        "UPDATE ItemTable SET value = ? WHERE key = 'history.recentlyOpenedPathsList'",
+                        (json.dumps(hist, ensure_ascii=False, separators=(',', ':')),),
+                    )
+                    conn.commit()
+                    changed_any = True
+            finally:
+                conn.close()
+        except (OSError, ValueError, sqlite3.Error):
+            continue
+
+    if changed_any and not quiet:
+        print(f"Limpadas referencias obsoletas de VS Code a Dev Containers eliminados: {', '.join(stale_paths)}")
+
+
 COMMANDS = {
     'read-env': cmd_read_env,
     'web-state': cmd_web_state,
     'web-root': cmd_web_root,
     'fetch-doc-images': cmd_fetch_doc_images,
     'update-ssh-config': cmd_update_ssh_config,
+    'prune-vscode-stale': cmd_prune_vscode_stale,
 }
 
 

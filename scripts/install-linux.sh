@@ -179,6 +179,8 @@ if [[ $INSTALL_COMMANDS -eq 1 ]]; then
     bash "$SCRIPT_DIR/install-daw-commands.sh"
 fi
 
+python3 "$SCRIPT_DIR/daw_helpers.py" prune-vscode-stale || true
+
 printf '\nInstalación local preparada:\n'
 printf '  Contorna:   %s\n' "$PROJECT_DIR"
 printf '  Código web: %s\n' "$HTML_DIR"

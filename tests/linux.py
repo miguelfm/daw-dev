@@ -12,8 +12,10 @@ import json
 import os
 import pathlib
 import shutil
+import sqlite3
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -901,6 +903,164 @@ with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
         server.server_close()
 
 
+def test_prune_vscode_stale(base):
+    """prune-vscode-stale cleans dead DAW Dev Dev Containers safely without touching live or unrelated ones."""
+    helper = repo / 'scripts/daw_helpers.py'
+
+    def dc_uri(host_path, container_path):
+        payload = json.dumps({'hostPath': str(host_path), 'localDocker': False}).encode('utf-8').hex()
+        return f'vscode-remote://dev-container%2B{payload}{container_path}', f'dev-container+{payload}'
+
+    live_daw = base / 'live-daw-html'
+    live_daw.mkdir()
+    dead_html = base / 'deleted-daw-html'
+    dead_daw = base / 'deleted-daw-proj'
+    dead_other = base / 'deleted-other-proj'
+    live_local = base / 'live-local-proj'
+    live_local.mkdir()
+
+    dead_html_uri, dead_html_auth = dc_uri(dead_html, '/home/ad/html')
+    dead_daw_uri, dead_daw_auth = dc_uri(dead_daw, '/home/ad/daw/U3')
+    live_daw_uri, live_daw_auth = dc_uri(live_daw, '/home/ad/html')
+    dead_other_uri, dead_other_auth = dc_uri(dead_other, '/workspaces/other')
+
+    # Path with space mimics macOS "Application Support/Code" to exercise SQLite URI encoding.
+    vscode_dir = base / 'Application Support' / 'Code'
+    shared_dir = base / 'vscode-shared'
+    storage_path = vscode_dir / 'User/globalStorage/storage.json'
+    storage_path.parent.mkdir(parents=True)
+    global_db = vscode_dir / 'User/globalStorage/state.vscdb'
+    shared_db = shared_dir / 'sharedStorage/state.vscdb'
+    shared_db.parent.mkdir(parents=True)
+
+    initial_storage = {
+        'windowsState': {
+            'lastActiveWindow': {'folder': dead_html_uri, 'remoteAuthority': dead_html_auth},
+            'openedWindows': [
+                {'folder': dead_daw_uri, 'remoteAuthority': dead_daw_auth},
+                {'folder': live_daw_uri, 'remoteAuthority': live_daw_auth},
+                {'folder': dead_other_uri, 'remoteAuthority': dead_other_auth},
+            ],
+        },
+        'profileAssociations': {
+            'workspaces': {
+                dead_html_uri: '39addf7d',
+                dead_html.as_uri(): '39addf7d',
+                live_daw_uri: '39addf7d',
+                dead_other_uri: '__default__profile__',
+                live_local.as_uri(): '__default__profile__',
+            },
+        },
+    }
+    storage_path.write_text(json.dumps(initial_storage, indent=4), encoding='utf-8')
+
+    recent_entries = [
+        {'folderUri': dead_html_uri, 'label': '~/html [Dev Container]'},
+        {'folderUri': dead_html.as_uri()},
+        {'folderUri': live_daw_uri, 'label': '~/Documents/daw/html [Dev Container]'},
+        {'folderUri': dead_other_uri, 'label': '~/other [Dev Container]'},
+        {'folderUri': live_local.as_uri()},
+    ]
+    for db in (shared_db, global_db):
+        conn = sqlite3.connect(str(db))
+        conn.execute('CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)')
+        conn.execute(
+            'INSERT INTO ItemTable (key, value) VALUES (?, ?)',
+            ('history.recentlyOpenedPathsList', json.dumps({'entries': recent_entries})),
+        )
+        conn.commit()
+        conn.close()
+
+    # 1. --check-only reports all missing dev-container windows without mutating files
+    r_check = run('python3', str(helper), 'prune-vscode-stale', '--check-only',
+                  '--vscode-dir', str(vscode_dir), '--shared-dir', str(shared_dir))
+    reported = r_check.stdout.splitlines()
+    check('prune-vscode-stale --check-only reports missing Dev Container windows without modifying storage.json',
+          str(dead_html) in reported and str(dead_daw) in reported and str(dead_other) in reported
+          and str(live_daw) not in reported
+          and json.loads(storage_path.read_text(encoding='utf-8')) == initial_storage,
+          reported)
+
+    # 2. Live code.lock prevents any file mutation (warns normally, silent with --quiet)
+    lock_file = vscode_dir / 'code.lock'
+    lock_file.write_text(str(os.getpid()), encoding='utf-8')
+    r_running = run('python3', str(helper), 'prune-vscode-stale',
+                    '--vscode-dir', str(vscode_dir), '--shared-dir', str(shared_dir))
+    r_quiet = run('python3', str(helper), 'prune-vscode-stale', '--quiet',
+                  '--vscode-dir', str(vscode_dir), '--shared-dir', str(shared_dir))
+    check('prune-vscode-stale skips writes and warns when VS Code code.lock is live',
+          'VS Code está aberto' in r_running.stderr and r_quiet.stdout == '' and r_quiet.stderr == ''
+          and json.loads(storage_path.read_text(encoding='utf-8')) == initial_storage,
+          (r_running.stderr, r_quiet.stderr))
+
+    # 3. Dead PID in code.lock is treated as stopped and prunes only stale DAW Dev entries
+    dead_proc = subprocess.Popen([sys.executable, '-c', 'pass'])
+    dead_proc.wait()
+    lock_file.write_text(str(dead_proc.pid), encoding='utf-8')
+    r_prune = run('python3', str(helper), 'prune-vscode-stale',
+                  '--vscode-dir', str(vscode_dir), '--shared-dir', str(shared_dir))
+    after = json.loads(storage_path.read_text(encoding='utf-8'))
+    ws = after['profileAssociations']['workspaces']
+    opened_folders = [w['folder'] for w in after['windowsState']['openedWindows']]
+
+    db_uris = {}
+    for label, db in (('shared', shared_db), ('global', global_db)):
+        conn = sqlite3.connect(str(db))
+        row = conn.execute("SELECT value FROM ItemTable WHERE key='history.recentlyOpenedPathsList'").fetchone()
+        conn.close()
+        db_uris[label] = [e['folderUri'] for e in json.loads(row[0])['entries']]
+
+    check('prune-vscode-stale prunes dead DAW Dev entries while keeping live and non-DAW entries',
+          'Limpadas referencias obsoletas' in r_prune.stdout
+          and 'lastActiveWindow' not in after['windowsState']
+          and opened_folders == [live_daw_uri, dead_other_uri]
+          and dead_html_uri not in ws and dead_html.as_uri() not in ws
+          and live_daw_uri in ws and dead_other_uri in ws and live_local.as_uri() in ws
+          and all(
+              dead_html_uri not in uris and dead_html.as_uri() not in uris
+              and live_daw_uri in uris and dead_other_uri in uris and live_local.as_uri() in uris
+              for uris in db_uris.values()
+          ),
+          (r_prune.stdout, after, db_uris))
+
+    # 4. Second run is an idempotent no-op
+    r_again = run('python3', str(helper), 'prune-vscode-stale',
+                  '--vscode-dir', str(vscode_dir), '--shared-dir', str(shared_dir))
+    check('prune-vscode-stale is idempotent when no stale DAW Dev entries remain',
+          r_again.stdout == '' and r_again.stderr == '', (r_again.stdout, r_again.stderr))
+
+    # 5. daw-code silently prunes dead DAW lastActiveWindow before launching VS Code
+    home = base / 'daw-code-home'
+    home.mkdir()
+    default_code_dir = (
+        home / 'Library/Application Support/Code'
+        if sys.platform == 'darwin'
+        else home / '.config/Code'
+    )
+    default_storage = default_code_dir / 'User/globalStorage/storage.json'
+    default_storage.parent.mkdir(parents=True)
+    default_storage.write_text(json.dumps({
+        'windowsState': {'lastActiveWindow': {'folder': dead_html_uri, 'remoteAuthority': dead_html_auth}},
+    }), encoding='utf-8')
+    stub_bin = base / 'daw-code-bin'
+    stub_bin.mkdir()
+    code_log = base / 'daw-code-args.txt'
+    (stub_bin / 'code').write_text(
+        '#!/usr/bin/env python3\nimport os, sys\n'
+        'open(os.environ["DAW_CODE_LOG"], "w").write("\\n".join(sys.argv[1:]))\n',
+        encoding='utf-8',
+    )
+    (stub_bin / 'code').chmod(0o755)
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
+               PATH=f'{stub_bin}:{os.environ["PATH"]}', DAW_CODE_LOG=str(code_log))
+    run('bash', str(repo / 'scripts/daw.sh'), 'code', env=env)
+    cleaned = json.loads(default_storage.read_text(encoding='utf-8'))
+    check('daw-code prunes stale DAW lastActiveWindow before launching VS Code',
+          'lastActiveWindow' not in cleaned.get('windowsState', {})
+          and '--profile\nDWCS - PHP' in code_log.read_text(encoding='utf-8'),
+          (cleaned, code_log.read_text(encoding='utf-8')))
+
+
 with tempfile.TemporaryDirectory(prefix='daw-linux-tests-') as tmp:
     base = pathlib.Path(tmp)
     test_list_commands()
@@ -911,4 +1071,5 @@ with tempfile.TemporaryDirectory(prefix='daw-linux-tests-') as tmp:
     test_helpers_and_keepalive(base)
     test_compose_and_dockerfile()
     test_laravel_new(base)
+    test_prune_vscode_stale(base)
 print(f'ALL {count} LINUX TESTS PASSED')

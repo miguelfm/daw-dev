@@ -423,6 +423,9 @@ case "$ACTION" in
             code_bin='/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code'
         fi
         [[ -n $code_bin ]] || { echo 'Erro: non se atopou VS Code (code).' >&2; exit 1; }
+        if command -v python3 >/dev/null 2>&1; then
+            python3 "$SCRIPT_DIR/daw_helpers.py" prune-vscode-stale --quiet || true
+        fi
         "$code_bin" --new-window --profile 'DWCS - PHP' "$workspace" "$@"
         ;;
     web-root)
