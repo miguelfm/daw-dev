@@ -299,7 +299,7 @@ pásalle a saída ao profesorado.
 
 | Síntoma | Solución |
 |---|---|
-| <http://localhost> non carga | Abre Debian e executa `cd ~/daw && docker compose up -d`. |
+| <http://localhost> non carga | Abre Debian e executa `cd ~/daw && docker compose up -d`. Se segue sen responder (por exemplo, tras usar outra distribución de WSL2 con Docker na mesma sesión), pecha VS Code, executa `wsl --shutdown` en PowerShell e volve arrancar. |
 | `permission denied ... docker.sock` | Non fixeches o `wsl --shutdown` despois de instalar Docker (paso 1.3). |
 | `Cannot connect to the Docker daemon` | Dentro de Debian executa `sudo systemctl enable --now docker`. Se persiste, executa `wsl --shutdown` en PowerShell e volve abrir Debian. |
 | `port is already allocated` | Outro programa usa ese porto. Párao ou cambia o porto no `.env` do proxecto; por exemplo `WEB_PORT=127.0.0.1:8080`. |

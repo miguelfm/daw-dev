@@ -239,6 +239,23 @@ Para depurar unha petición con Xdebug desde VS Code dentro do contedor:
 
 - **`http://localhost/` non responde.** Executa `daw-status`. Se `backend-c`
   está parado ou aínda non aparece, executa `daw-start`.
+- **`http://localhost/` segue sen responder en Windows/WSL2 mesmo tras
+  `daw-stop` e `daw-start`.** Todas as distribucións de WSL2 da mesma conta
+  comparten o mesmo núcleo Linux, a rede e o reenvío de portos cara a Windows.
+  Se antes estivo aberta outra distribución de WSL2 con Docker propio (por
+  exemplo, `DebianDWCC`) ou o reenvío de portos de WSL2 quedou bloqueado,
+  parar os contedores non abonda porque a outra distribución e a rede de WSL2
+  seguen activas. Pecha VS Code e reinicia WSL2 desde PowerShell ou CMD antes
+  de arrancar de novo (non fai falta reiniciar Windows nin se perden ficheiros
+  nin bases de datos):
+
+  ```powershell
+  wsl --shutdown
+  daw-start
+  ```
+
+  Como prevención ao cambiar entre dúas distribucións de WSL2 que usen Docker
+  Engine, executa `wsl --shutdown` antes de abrir a seguinte.
 - **phpMyAdmin non abre ou non conecta.** Arranca con `daw-start-all`.
 - **VS Code repite «Cannot reconnect. Please reload the window.».** O contedor
   do Dev Container parouse, por exemplo cun `daw-stop`. Preme **Reload Window**
