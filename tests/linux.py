@@ -824,6 +824,10 @@ with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
               and hits == ['/pico.min.css']
               and not any(c[0] == 'npm' for c in calls),
               (hits, calls, dotenv))
+        # Apache serves public/ as www-data: the CSS must be world-readable, not 600 from mktemp
+        pico_mode = stat.S_IMODE((tenda / 'public/css/pico.min.css').stat().st_mode)
+        check('laravel-new.sh leaves the downloaded CSS readable by Apache (644)',
+              pico_mode == 0o644, oct(pico_mode))
 
         # 3. Second pico project reuses verified local cache with zero HTTP downloads
         hits.clear()
@@ -831,6 +835,9 @@ with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
         check('laravel-new.sh reuses verified cached CSS without hitting network again',
               hits == [] and (work / 'U6/tenda2/public/css/pico.min.css').read_bytes() == pico_bytes,
               hits)
+        cached_mode = stat.S_IMODE((work / 'U6/tenda2/public/css/pico.min.css').stat().st_mode)
+        check('laravel-new.sh leaves the cached CSS copy readable by Apache (644)',
+              cached_mode == 0o644, oct(cached_mode))
 
         # 4. Existing target directory is rejected cleanly
         dup = run('bash', str(script), 'U6/tenda', cwd=work, env=make_env(), check_rc=False)

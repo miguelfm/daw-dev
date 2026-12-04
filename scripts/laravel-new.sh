@@ -82,6 +82,13 @@ set_env_var() {
     mv -f -- "$tmp" "$file"
 }
 
+# Copia un recurso da caché a public/. A caché garda os ficheiros co modo 600
+# de mktemp; a copia leva 644 para que Apache (www-data) poida servila.
+copy_cached_asset() {
+    cp -- "$1" "$2"
+    chmod 644 -- "$2"
+}
+
 fetch_verified_asset() {
     local label=$1 url=$2 expected_sha=$3 cache_name=$4 dest=$5
     local cached tmp actual
@@ -92,7 +99,7 @@ fetch_verified_asset() {
     if [[ -f $cached ]]; then
         actual=$(sha256_of "$cached")
         if [[ $actual == "$expected_sha" ]]; then
-            cp -- "$cached" "$dest"
+            copy_cached_asset "$cached" "$dest"
             printf 'Estilos (%s): reutilizados desde a caché local verificada.\n' "$label"
             return 0
         fi
@@ -111,7 +118,7 @@ fetch_verified_asset() {
         die "O SHA256 de $label non coincide (obtido: $actual; esperado: $expected_sha)."
     fi
     mv -f -- "$tmp" "$cached"
-    cp -- "$cached" "$dest"
+    copy_cached_asset "$cached" "$dest"
 }
 
 write_app_js() {
