@@ -279,8 +279,10 @@ function Sync-DawPackageImage([string[]]$ImageNames, [string]$ArchivePath, [stri
     $expectedSha = Get-DawPackageImageSha256 $ArchivePath
     $stampFile = if ($expectedSha -and $ProjectPath.StartsWith('/')) { $ProjectPath.TrimEnd('/') + "/.daw-image-$StampName.sha256" } else { '' }
     # A redirección vai en sh: en PowerShell 5.1, redirixir stderr dun programa con Stop é un erro.
+    # Sen aspas dobres dentro de sh -c: PowerShell 5.1 bárreas ao chamar wsl.exe e truncaría o script
+    # (ou convertería "%s\n" en %sn). Con IFS= e set -f, os parámetros sen aspas non se parten.
     # Se falta a imaxe ou cambiou o SHA256 no manifesto do paquete, recárgase sen Internet.
-    $check = 'found=0; for img in "$@"; do docker image inspect "$img" >/dev/null 2>&1 && { found=1; break; }; done; test "$found" = 1 && { test -z "$DAW_STAMP_SHA" || { test -f "$DAW_STAMP_FILE" && test "$(cat "$DAW_STAMP_FILE" 2>/dev/null)" = "$DAW_STAMP_SHA"; }; }'
+    $check = 'IFS=; set -f; found=0; for img; do docker image inspect $img >/dev/null 2>&1 && { found=1; break; }; done; test $found = 1 && { case $DAW_STAMP_SHA in '''') exit 0 ;; esac; test -f $DAW_STAMP_FILE && read -r got < $DAW_STAMP_FILE 2>/dev/null && test x$got = x$DAW_STAMP_SHA; }'
     & wsl.exe @wslArgs --exec env "DAW_STAMP_FILE=$stampFile" "DAW_STAMP_SHA=$expectedSha" sh -c $check sh @ImageNames
     if ($LASTEXITCODE -eq 0) { return }
     Write-Output "Loading $Label from the classroom package..."
@@ -288,7 +290,25 @@ function Sync-DawPackageImage([string[]]$ImageNames, [string]$ArchivePath, [stri
     & wsl.exe @wslArgs --exec docker load -i $linuxArchive
     if ($LASTEXITCODE -ne 0) { throw "Could not load $Label." }
     if ($stampFile) {
-        & wsl.exe @wslArgs --exec sh -c 'printf "%s\n" "$1" > "$2"' sh $expectedSha $stampFile
+        & wsl.exe @wslArgs --exec sh -c "IFS=; set -f; printf '%s\n' `$1 > `$2" sh $expectedSha $stampFile
+    }
+}
+
+function Show-DawOtherWslWarning([string]$CurrentDistribution) {
+    # En WSL2 todas as distribucións da conta comparten núcleo e rede: se hai outra con
+    # Docker propio en marcha (como DebianDWCC), http://localhost/ pode deixar de responder.
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $running = @(& wsl.exe -l -q --running 2>$null | ForEach-Object { ([string]$_ -replace "`0", '').Trim() } | Where-Object { $_ })
+        if ($LASTEXITCODE -ne 0) { return }
+        $others = @($running | Where-Object { $_ -ine $CurrentDistribution -and $_ -notmatch '^docker-desktop(-data)?$' })
+        if ($others.Count -gt 0) {
+            Write-Warning ("Hai outra distribución WSL en marcha ($($others -join ', ')). Se ten Docker propio, http://localhost/ pode deixar de responder: pecha VS Code e executa 'wsl --shutdown' antes de volver arrancar.")
+        }
+    } catch { }
+    finally {
+        $ErrorActionPreference = $previousPreference
     }
 }
 
@@ -481,7 +501,7 @@ if ($dawAction -eq 'start-frontend') {
         # e sshd non recoñece entón a liña de authorized_keys.
         # Na aula (~/.daw), os proxectos de Angular van en ../angular, non en ~/.daw/angular.
         $angularDir = if ($ProjectPath.TrimEnd('/').EndsWith('/.daw')) { '../angular' } else { 'angular' }
-        & wsl.exe @wslArgs --cd $ProjectPath --exec sh -c 'mkdir -p "$1" docker/angular && echo "$2" "$3" > docker/angular/ssh-key.pub' sh $angularDir $keyType $keyBody
+        & wsl.exe @wslArgs --cd $ProjectPath --exec sh -c "IFS=; set -f; mkdir -p `$1 docker/angular && printf '%s %s\n' `$2 `$3 > docker/angular/ssh-key.pub" sh $angularDir $keyType $keyBody
         if ($LASTEXITCODE -ne 0) { throw 'Could not copy the public key to the project.' }
     } else {
         New-Item -ItemType Directory -Force -Path (Join-Path $ProjectPath 'angular'), (Join-Path $ProjectPath 'docker\angular') | Out-Null
@@ -495,6 +515,9 @@ if ($dawAction -eq 'start-doc') {
         $stampName = ($docImages[$image] -replace '\.tar\.gz$', '')
         Sync-DawPackageImage -ImageNames @($image) -ArchivePath $archive -StampName $stampName -Label $image
     }
+}
+if ($dawAction -in @('start', 'start-db', 'start-all', 'start-frontend', 'start-doc')) {
+    Show-DawOtherWslWarning $Distribution
 }
 # scripts/daw.sh decide como arrancar cada servizo (por exemplo, non recrea un Dev Container
 # aberto) e migra a .env e os servizos anteriores: a mesma lóxica en Linux e en Windows.

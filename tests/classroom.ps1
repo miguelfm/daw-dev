@@ -1251,7 +1251,7 @@ foreach(`$n in `$Number){
                 $global:LASTEXITCODE=0
                 return
             }
-            if($joined.Contains('printf "%s\n"')){
+            if($joined.Contains("printf '%s\n'")){
                 $script:StampOnDisk=$args[-2]
                 $global:LASTEXITCODE=0
                 return
@@ -1264,6 +1264,24 @@ foreach(`$n in `$Number){
         # Same SHA256 on next start -> skips reload.
         $null=Sync-DawPackageImage -ImageNames @('ghcr.io/miguelfm/daw-angular:22') -ArchivePath $archive -StampName 'angular' -Label 'the Angular image'
         Assert ($script:LoadCalls -eq 1) "Unexpected reload: $($script:LoadCalls)"
+        # Windows PowerShell 5.1 strips double quotes inside native command arguments: sh -c strings passed to wsl.exe must not contain ".
+        $dawText=[IO.File]::ReadAllText($dawPath)
+        Assert (-not ($dawText -match '(?m)(?:sh|bash)\s+-c\s+''[^'']*"')) 'Found double quote in single-quoted sh -c passed to wsl.exe'
+        Assert (-not ($dawText -match '\$check\s*=\s*''[^'']*"')) 'Found double quote in $check passed to wsl.exe'
+    }
+    Test 'daw.ps1 warns when another WSL distribution is running alongside DAW Dev' {
+        $dawPath=Join-Path $script:Repo 'windows/daw.ps1'
+        $ast=[Management.Automation.Language.Parser]::ParseFile($dawPath,[ref]$null,[ref]$null)
+        $fn=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Show-DawOtherWslWarning'},$false)
+        Assert ($null -ne $fn) 'Missing Show-DawOtherWslWarning'
+        . ([scriptblock]::Create($fn.Extent.Text))
+        $script:MockRunning=@('linux')
+        function wsl.exe { $global:LASTEXITCODE=0; $script:MockRunning }
+        $warnings=@(Show-DawOtherWslWarning 'linux' 3>&1)
+        Assert ($warnings.Count -eq 0) "Unexpected warning: $($warnings -join '; ')"
+        $script:MockRunning=@("l`0i`0n`0u`0x`0","D`0e`0b`0i`0a`0n`0D`0W`0C`0C`0",'docker-desktop')
+        $warnings=@(Show-DawOtherWslWarning 'linux' 3>&1)
+        Assert ($warnings.Count -eq 1 -and "$($warnings[0])" -match 'DebianDWCC' -and "$($warnings[0])" -match 'wsl --shutdown' -and "$($warnings[0])" -notmatch 'docker-desktop') "Unexpected warning: $($warnings -join '; ')"
     }
     # The installer and the project updater share the task runner; both must keep its guarantees.
     foreach($kind in @('install','project','verify')){
