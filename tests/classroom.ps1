@@ -1138,6 +1138,86 @@ foreach(`$n in `$Number){
         $daw=[IO.File]::ReadAllText($dawPath)
         Assert (-not $daw.Contains("'DAW-Dev'") -and $daw.Contains('Get-DawWslDevContainerUri'))
     }
+    Test 'daw-code opens Dev Container by default and supports -Wsl, -Local, -Container and fallback' {
+        $dawPath=Join-Path $script:Repo 'windows/daw.ps1'
+        $fakeRoot=Join-Path $script:Temp 'fake-code-launcher'
+        $fakeBin=Join-Path $fakeRoot 'bin'
+        $fakeExtDir=Join-Path $script:Temp 'fake-code-ext'
+        $fakeEmptyExtDir=Join-Path $script:Temp 'fake-code-ext-empty'
+        New-Item -ItemType Directory -Path $fakeBin,(Join-Path $fakeExtDir 'ms-vscode-remote.remote-containers-0.440.0'),$fakeEmptyExtDir -Force|Out-Null
+        $fakeCodeCmd=Join-Path $fakeBin 'code.cmd'
+        $fakeCodeExe=Join-Path $fakeRoot 'Code.exe'
+        [IO.File]::WriteAllText($fakeCodeCmd,'@echo off')
+        [IO.File]::WriteAllText($fakeCodeExe,'fake')
+
+        $saved=@{
+            DAW_SKIP_LAUNCHER_REPAIR=$env:DAW_SKIP_LAUNCHER_REPAIR
+            DAW_CODE_CMD=$env:DAW_CODE_CMD
+            DAW_VSCODE_EXTENSIONS_DIR=$env:DAW_VSCODE_EXTENSIONS_DIR
+            DAW_PACKAGE_DIR=$env:DAW_PACKAGE_DIR
+        }
+        try{
+            $env:DAW_SKIP_LAUNCHER_REPAIR='1'
+            $env:DAW_CODE_CMD=$fakeCodeCmd
+            $env:DAW_VSCODE_EXTENSIONS_DIR=$fakeExtDir
+            $env:DAW_PACKAGE_DIR=Join-Path $script:Temp 'no-classroom-pkg'
+
+            $wslCalls=[Collections.ArrayList]::new()
+            $codeStarts=[Collections.ArrayList]::new()
+            function wsl.exe {
+                $null=$wslCalls.Add(@($args))
+                $joined=$args -join ' '
+                if($joined -match '-l -q --running'){ $global:LASTEXITCODE=0; return @('linux') }
+                if($joined -match 'cat .*/devcontainer\.json$'){ $global:LASTEXITCODE=0; return @('{','  // comment','  "workspaceFolder": "/home/ad/html"','}') }
+                $global:LASTEXITCODE=0
+            }
+            function Start-Process {
+                param($FilePath,$ArgumentList,$WorkingDirectory)
+                $null=$codeStarts.Add(@{FilePath=$FilePath;ArgumentList=@($ArgumentList)})
+            }
+
+            # 1. Default daw-code opens Dev Container directly and runs prepare-devcontainer.
+            & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad
+            Assert ($codeStarts.Count -eq 1 -and $codeStarts[0].ArgumentList[0] -eq '--folder-uri' -and $codeStarts[0].ArgumentList[1] -match '^vscode-remote://dev-container\+[0-9a-f]+/home/ad/html$') ($codeStarts|ConvertTo-Json -Depth 4)
+            Assert (@($wslCalls|Where-Object { ($_ -join ' ').Contains('prepare-devcontainer') }).Count -eq 1) ($wslCalls|Out-String)
+
+            # 2. Explicit -Container remains a working alias.
+            $wslCalls.Clear(); $codeStarts.Clear()
+            & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad -Container
+            Assert ($codeStarts.Count -eq 1 -and $codeStarts[0].ArgumentList[1] -match '^vscode-remote://dev-container\+[0-9a-f]+/home/ad/html$') ($codeStarts|ConvertTo-Json -Depth 4)
+
+            # 3. -Wsl opens Remote - WSL without prepare-devcontainer.
+            $wslCalls.Clear(); $codeStarts.Clear()
+            & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad -Wsl
+            Assert ($codeStarts.Count -eq 1 -and $codeStarts[0].ArgumentList[0] -eq '--folder-uri' -and $codeStarts[0].ArgumentList[1] -ceq 'vscode-remote://wsl+linux/home/ad/html') ($codeStarts|ConvertTo-Json -Depth 4)
+            Assert (@($wslCalls|Where-Object { ($_ -join ' ').Contains('prepare-devcontainer') }).Count -eq 0) ($wslCalls|Out-String)
+
+            # 4. -Local opens UNC path directly in Windows.
+            $wslCalls.Clear(); $codeStarts.Clear()
+            & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad -Local
+            Assert ($codeStarts.Count -eq 1 -and $codeStarts[0].ArgumentList[0] -ceq '"\\wsl.localhost\linux\home\ad\html"') ($codeStarts|ConvertTo-Json -Depth 4)
+
+            # 5. Without Dev Containers extension, default daw-code warns and falls back to WSL.
+            $env:DAW_VSCODE_EXTENSIONS_DIR=$fakeEmptyExtDir
+            $wslCalls.Clear(); $codeStarts.Clear()
+            $warnings=@(& $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad 3>&1)
+            Assert ($warnings.Count -ge 1 -and ($warnings -join ' ') -match 'opening in WSL') ($warnings -join '; ')
+            Assert ($codeStarts.Count -eq 1 -and $codeStarts[0].ArgumentList[1] -ceq 'vscode-remote://wsl+linux/home/ad/html') ($codeStarts|ConvertTo-Json -Depth 4)
+
+            # 6. Explicit -Container without extension fails clearly.
+            Throws { & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad -Container } 'Dev Containers extension is required'
+
+            # 7. Conflicting switches or -Wsl on Windows path fail clearly.
+            Throws { & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -Wsl -Local } 'Choose only one'
+            Throws { & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -Wsl -Container } 'Choose only one'
+            Throws { & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -Local -Container } 'Choose only one'
+            Throws { & $dawPath -Action code -Distribution Debian -ProjectPath $script:Repo -Wsl } '-Wsl requires a project inside WSL'
+        }finally{
+            foreach($k in $saved.Keys){
+                if($null -eq $saved[$k]){Remove-Item "env:$k" -ErrorAction SilentlyContinue}else{Set-Item "env:$k" $saved[$k]}
+            }
+        }
+    }
     Test 'daw-laravel-new forwards options through daw.ps1 and skips Docker wait on help' {
         $dawPath=Join-Path $script:Repo 'windows/daw.ps1'
         $savedRepair=$env:DAW_SKIP_LAUNCHER_REPAIR

@@ -1060,12 +1060,64 @@ def test_prune_vscode_stale(base):
     (stub_bin / 'code').chmod(0o755)
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
                PATH=f'{stub_bin}:{os.environ["PATH"]}', DAW_CODE_LOG=str(code_log))
-    run('bash', str(repo / 'scripts/daw.sh'), 'code', env=env)
+    run('bash', str(repo / 'scripts/daw.sh'), 'code', '--local', env=env)
     cleaned = json.loads(default_storage.read_text(encoding='utf-8'))
     check('daw-code prunes stale DAW lastActiveWindow before launching VS Code',
           'lastActiveWindow' not in cleaned.get('windowsState', {})
           and '--profile\nDWCS - PHP' in code_log.read_text(encoding='utf-8'),
           (cleaned, code_log.read_text(encoding='utf-8')))
+
+    # 6. daw-code opens Dev Container by default, supports --local/--container and falls back without extension
+    web_root_res = run('bash', str(repo / 'scripts/daw.sh'), 'web-root', env=env, check_rc=False)
+    web_root = web_root_res.stdout.splitlines()[0].strip() if web_root_res.returncode == 0 and web_root_res.stdout.strip() else ''
+    expected_workspace = (
+        pathlib.Path(web_root)
+        if web_root and (pathlib.Path(web_root) / '.devcontainer' / 'devcontainer.json').is_file()
+        else repo
+    )
+    repo_uri = run('python3', str(helper), 'devcontainer-uri', str(repo)).stdout.strip()
+    check('devcontainer-uri builds a valid Dev Container URI for the repository',
+          repo_uri.startswith('vscode-remote://dev-container+') and repo_uri.endswith('/home/ad/daw'),
+          repo_uri)
+
+    ext_dir = home / '.vscode' / 'extensions'
+    r_fallback = run('bash', str(repo / 'scripts/daw.sh'), 'code', env=env)
+    fallback_args = code_log.read_text(encoding='utf-8').splitlines()
+    check('daw-code warns and falls back to local when Dev Containers extension is missing',
+          'Aviso:' in r_fallback.stderr and '--folder-uri' not in fallback_args
+          and str(expected_workspace) in fallback_args,
+          (r_fallback.stderr, fallback_args))
+
+    r_need_ext = run('bash', str(repo / 'scripts/daw.sh'), 'code', '--container', env=env, check_rc=False)
+    check('daw-code --container fails clearly when Dev Containers extension is missing',
+          r_need_ext.returncode == 1 and 'ms-vscode-remote.remote-containers' in r_need_ext.stderr,
+          (r_need_ext.returncode, r_need_ext.stderr))
+
+    r_conflict = run('bash', str(repo / 'scripts/daw.sh'), 'code', '--local', '--container', env=env, check_rc=False)
+    check('daw-code rejects conflicting --local and --container flags',
+          r_conflict.returncode == 2, (r_conflict.returncode, r_conflict.stderr))
+
+    (ext_dir / 'ms-vscode-remote.remote-containers-0.440.0').mkdir(parents=True)
+    r_dc = run('bash', str(repo / 'scripts/daw.sh'), 'code', env=env)
+    dc_args = code_log.read_text(encoding='utf-8').splitlines()
+    uri_idx = dc_args.index('--folder-uri') + 1 if '--folder-uri' in dc_args else -1
+    dc_uri = dc_args[uri_idx] if 0 <= uri_idx < len(dc_args) else ''
+    expected_uri = run('python3', str(helper), 'devcontainer-uri', str(expected_workspace)).stdout.strip()
+    check('daw-code opens Dev Container by default when extension is installed',
+          r_dc.stderr == '' and dc_uri == expected_uri
+          and dc_uri.startswith('vscode-remote://dev-container+'),
+          (r_dc.stderr, dc_args, expected_uri))
+
+    r_alias = run('bash', str(repo / 'scripts/daw.sh'), 'code', '--container', env=env)
+    alias_args = code_log.read_text(encoding='utf-8').splitlines()
+    check('daw-code --container acts as an explicit alias for Dev Container launch',
+          r_alias.stderr == '' and expected_uri in alias_args, (r_alias.stderr, alias_args))
+
+    r_local = run('bash', str(repo / 'scripts/daw.sh'), 'code', '--local', env=env)
+    local_args = code_log.read_text(encoding='utf-8').splitlines()
+    check('daw-code --local opens local folder even when Dev Containers extension is installed',
+          r_local.stderr == '' and '--folder-uri' not in local_args and str(expected_workspace) in local_args,
+          (r_local.stderr, local_args))
 
 
 with tempfile.TemporaryDirectory(prefix='daw-linux-tests-') as tmp:

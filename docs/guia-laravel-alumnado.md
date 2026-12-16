@@ -16,8 +16,8 @@ proxectos Laravel (13 ou 14) listos para traballar na aula e na casa, tanto en
 
 2. Abre o terminal do contedor:
    - **Desde o terminal.** Executa `daw-shell` (entras en `/var/www/html` como `ad`).
-   - **Desde VS Code.** Abre o Dev Container (`daw-code` → **Reopen in Container**,
-     ou `daw-code -Container` en Windows) e abre **Terminal → New Terminal**
+   - **Desde VS Code.** Abre o Dev Container directamente con `daw-code` (non
+     precisas `daw-start` antes se só usas SQLite) e abre **Terminal → New Terminal**
      (entras en `/home/ad/html`, que apunta ao mesmo directorio).
 
 ## Crear e executar un proxecto

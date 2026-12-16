@@ -36,8 +36,9 @@ Co perfil de DWCS seleccionado:
 
 1. Comproba que a extensión **Dev Containers**
    (`ms-vscode-remote.remote-containers`) está dispoñible no VS Code local.
-2. Na aula, `daw-code` abre `~/html`, que inclúe `.vscode/` e `.devcontainer/`.
-   Tamén podes usar `daw-code -Container` e pasar directamente ao paso 4.
+2. Na aula, `daw-code` abre `~/html` directamente no Dev Container (podes pasar
+   directamente ao paso 4). Se prefires abrir primeiro a carpeta fóra do
+   contedor, usa `daw-code -Wsl` (Windows) ou `daw-code --local` (Linux/macOS).
    Nunha instalación persoal, abre a raíz do repositorio, onde están
    `compose.yaml`, `.vscode/` e `.devcontainer/`.
 3. Pulsa `Ctrl+Shift+P` e executa **Dev Containers: Reopen in Container**.

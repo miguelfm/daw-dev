@@ -166,9 +166,9 @@ Abrir un cartafol desde o Explorador non altera a montaxe que usa Docker.
 | `daw-stop` | Para os contedores DAW Dev. Conserva contedores e datos. |
 | `daw-status` | Mostra unha táboa compacta co nome, estado e portos, tamén dos contedores parados. |
 | `daw-web-root [-Open]` | Amosa as rutas de Windows e Debian. Con `-Open` tamén abre o cartafol no Explorador. |
-| `daw-code` | Abre VS Code. Para unha copia en WSL, conecta coa súa extensión. Na aula abre `~/html`. |
-| `daw-code -Container` | Abre directamente o Dev Container do backend. |
-| `daw-code -Local` | Abre o editor en Windows. |
+| `daw-code` | Abre directamente o Dev Container do backend en VS Code (`~/html` na aula; `-Container` é alias). |
+| `daw-code -Wsl` | Abre o proxecto en VS Code conectado a WSL sen Dev Container. |
+| `daw-code -Local` | Abre o editor en Windows sen VS Code Server nin Dev Container. |
 | `daw-shell` | Abre Bash no backend (Apache e PHP) como `ad`. `daw-web-shell` segue funcionando como alias. |
 | `daw-wsl-shell` | Abre WSL no cartafol persoal na aula ou no cartafol do proxecto nunha instalación manual. Funciona con Docker parado. |
 | `daw-logs` | Mostra as últimas 100 liñas por servizo e segue os novos logs. `Ctrl+C` sae da consulta. |
@@ -252,10 +252,9 @@ Esta opción executa VS Code e todas as súas ferramentas directamente **dentro 
    de `~/html` apunta á distribución `"linux"`.
    - O ficheiro [`.devcontainer/compose.devcontainer.yaml`](../.devcontainer/compose.devcontainer.yaml) usa `build: !reset null` para reutilizar a imaxe web local (`ghcr.io/miguelfm/daw-php:8.6`) ou descargala de GHCR.
 3. **Uso:**
-   - Executa a orde `daw-code` en PowerShell ou CMD (ou abre a carpeta do proxecto en VS Code en Windows).
-   - Ao detectar a configuración, VS Code amosará a mensaxe emerxente para reabrir no contedor. Fai clic en **«Reopen in Container»** (ou preme **`F1`** / `Ctrl+Shift+P` e selecciona `Dev Containers: Reopen in Container`).
-   - O espazo de traballo abrirase en `~/daw` (`/home/ad/daw`) dentro do contedor. Na aula ábrese o
-     código web, `~/html`, e `daw-code -Container` abre directamente o Dev Container.
+   - Executa a orde `daw-code` en PowerShell ou CMD: abre directamente o Dev Container do backend (sen precisar `daw-start` antes; `-Container` mantense como alias).
+   - Se prefires abrir primeiro en WSL e escoller despois o contedor, executa `daw-code -Wsl` e fai clic en **«Reopen in Container»** (ou preme **`F1`** / `Ctrl+Shift+P` e selecciona `Dev Containers: Reopen in Container`).
+   - O espazo de traballo abrirase en `~/daw` (`/home/ad/daw`) dentro do contedor (na aula, en `~/html`).
    - Se `backend-c` o creara antes `daw-start`, retírase e créase de novo coa configuración do
      Dev Container. Co Dev Container aberto, `daw-start-db` e `daw-start-all` arrancan só a base de
      datos e phpMyAdmin, sen pechar VS Code. Consulta
@@ -347,8 +346,8 @@ no equipo local e despois cópiao ao contedor. [Requisitos de rede de Dev Contai
 
 Para seguir editando os ficheiros da copia activa mentres se resolve a descarga,
 usa `daw-code -Local` desde Windows e `daw-shell` para executar PHP ou
-Composer. Para retomar a depuración no contedor, conecta con `daw-code` e escolle
-**Dev Containers: Reopen in Container** cando a descarga volva funcionar.
+Composer. Para retomar a depuración no contedor, conecta con `daw-code`
+cando a descarga volva funcionar.
 
 Se `daw-start` non se recoñece, abre un terminal novo ou executa de novo o instalador.
 Se un porto está ocupado, cambia o valor correspondente no `.env` e executa `daw-start`.

@@ -627,8 +627,8 @@ Abre unha terminal nova despois da primeira instalación:
 | `daw-start-all` | Web + MariaDB + phpMyAdmin |
 | `daw-stop` | Para os servizos e conserva a BD e o código |
 | `daw-status` | Lista tamén contedores parados |
-| `daw-code` | Abre `~/html` en VS Code conectado a WSL |
-| `daw-code -Container` | Abre `~/html` no Dev Container de PHP |
+| `daw-code` | Abre `~/html` directamente no Dev Container de PHP (`-Container` é alias) |
+| `daw-code -Wsl` | Abre `~/html` en VS Code conectado a WSL sen Dev Container |
 | `daw-web-root -Open` | Abre a raíz web no Explorador. `daw-web-root` amosa as rutas de Windows e de WSL. |
 | `daw-wsl-shell` | Abre `linux` no cartafol persoal, tamén con Docker parado |
 | `daw-shell` | Abre a terminal do contedor de Apache e PHP |
@@ -646,9 +646,9 @@ portos quedan limitados ao equipo local.
 - **Con VS Code e Dev Containers:**
   O instalador preinstala automaticamente no perfil do alumno as extensións `ms-vscode-remote.remote-containers` e `ms-vscode-remote.remote-wsl` e comproba que figuren instaladas. Se falta VS Code ou falla a instalación, informa de erro; para omitir expresamente o IDE usar `-SkipVSCode`. O alumno só ten que executar:
   ```powershell
-  daw-code -Container
+  daw-code
   ```
-  VS Code abre `~/html` directamente no contedor. Con `daw-code` ábreo en WSL, e a mensaxe emerxente permite reabrilo no contedor (ou premendo `F1` e seleccionando **«Dev Containers: Reopen in Container»**). A imaxe precompilada inclúe PHP 8.6, Composer, Xdebug e o cliente MariaDB.
+  VS Code abre `~/html` directamente no contedor (sen precisar `daw-start` antes; `-Container` mantense como alias). Con `daw-code -Wsl` ábreo en WSL, e a mensaxe emerxente permite reabrilo no contedor (ou premendo `F1` e seleccionando **«Dev Containers: Reopen in Container»**). A imaxe precompilada inclúe PHP 8.6, Composer, Xdebug e o cliente MariaDB.
 - **Desde a terminal de Linux:** `daw-wsl-shell` abre o home (`~`, con `html`, `data` e `angular`) co usuario `ad`.
 
 Os lanzadores Windows arrancan WSL se está parado, agardan por Docker e manteñen unha sesión oculta

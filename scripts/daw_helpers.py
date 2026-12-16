@@ -646,6 +646,32 @@ def cmd_prune_vscode_stale(args):
         print(f"Limpadas referencias obsoletas de VS Code a Dev Containers eliminados: {', '.join(stale_paths)}")
 
 
+def cmd_devcontainer_uri(args):
+    """Build a VS Code vscode-remote://dev-container+... URI for a local POSIX workspace."""
+    if len(args) != 1:
+        sys.exit('Uso: daw_helpers.py devcontainer-uri <workspace_dir>')
+    workspace = Path(args[0]).resolve()
+    config_path = workspace / '.devcontainer' / 'devcontainer.json'
+    if not config_path.is_file():
+        sys.exit(f'Erro: non se atopou {config_path}')
+    container_folder = str(workspace)
+    try:
+        raw_lines = [
+            line for line in config_path.read_text(encoding='utf-8').splitlines()
+            if not line.lstrip().startswith('//')
+        ]
+        config = json.loads('\n'.join(raw_lines))
+        ws_folder = config.get('workspaceFolder') if isinstance(config, dict) else None
+        if isinstance(ws_folder, str) and ws_folder.startswith('/'):
+            container_folder = ws_folder.rstrip('/') or '/'
+    except (OSError, ValueError):
+        pass
+    payload = json.dumps({'hostPath': str(workspace)}, separators=(',', ':'), ensure_ascii=False)
+    authority = payload.encode('utf-8').hex()
+    encoded_folder = '/'.join(urllib.parse.quote(part, safe='') for part in container_folder.split('/'))
+    print(f'vscode-remote://dev-container+{authority}{encoded_folder}')
+
+
 COMMANDS = {
     'read-env': cmd_read_env,
     'web-state': cmd_web_state,
@@ -653,6 +679,7 @@ COMMANDS = {
     'fetch-doc-images': cmd_fetch_doc_images,
     'update-ssh-config': cmd_update_ssh_config,
     'prune-vscode-stale': cmd_prune_vscode_stale,
+    'devcontainer-uri': cmd_devcontainer_uri,
 }
 
 

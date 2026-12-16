@@ -217,9 +217,9 @@ e sincroniza a chave do servidor en `~/.ssh/known_hosts.d/dwcc-angular` para evi
 `daw-start-doc` usa as imaxes locais se xa están cargadas; se faltan, intenta descargalas do rexistro e,
 como alternativa, descarga a última release de `daw-doc` verificando `SHA256SUMS`.
 `daw-stop` para tamén Angular e a documentación.
-`daw-code` abre o proxecto no perfil `DWCS - PHP` de VS Code ou, se a raíz web ten o seu
-propio `.devcontainer` (na aula, `~/html`; ou cun `WWW_DIR` fóra do proxecto), a raíz web; para traballar dentro
-do contedor, usa **Dev Containers: Reopen in Container**.
+`daw-code` abre directamente o Dev Container no perfil `DWCS - PHP` de VS Code (usando a raíz
+web se ten o seu propio `.devcontainer`, como `~/html` na aula ou cun `WWW_DIR` fóra do proxecto,
+ou o proxecto); acepta `--local` para abrir o cartafol local sen contedor e `--container` como alias.
 Se xa tes un publicador persoal `daw-publicar`, o instalador consérvao.
 
 Estes atallos permiten controlar a contorna desde calquera cartafol. Escolle o bloque correspondente
@@ -245,7 +245,7 @@ terminal para cargar os nomes actualizados.
 | `daw-laravel-new` | Crea un proxecto Laravel no backend con perfís de estilos (`pico`, `bootstrap`, `tailwind`, `none`), BD (`sqlite`/`mariadb`) e `--api` con CORS para Angular. |
 | `daw-wsl-shell` | Desde Windows, abre `linux` no cartafol persoal na aula ou Debian no cartafol do proxecto nunha instalación manual. |
 | `daw-web-root` | Amosa a ruta nativa en Linux e macOS. En Windows con WSL amosa a ruta do Explorador seguida da de Debian. |
-| `daw-code` | Abre VS Code. Na aula abre `~/html` en WSL. O lanzador de Windows acepta `-Container` para abrir directamente o Dev Container. |
+| `daw-code` | Abre directamente o Dev Container do backend en VS Code (`~/html` na aula). Acepta `-Wsl` e `-Local` en Windows, ou `--local` en Linux/macOS (`-Container`/`--container` é alias). |
 | `daw-help` | Mostra os comandos dispoñibles. |
 
 `daw-start` usa [`--no-deps`](https://docs.docker.com/reference/cli/docker/compose/up/) porque `backend` ten
@@ -500,7 +500,7 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
 | Os acentos saen mal (`Ã¡`) | Engade `charset=utf8mb4` no DSN de PDO e `SET NAMES utf8mb4;` nos `.sql`. Se os datos xa se gardaron mal, hai que volver cargalos. |
 | Cambiei un `.sql` de `init/` e non se aplica | Só se executan coa BD baleira: `docker compose down -v && docker compose up -d`. |
 | Ficheiros de `www/` propiedade de root (Linux) | Axusta `USER_UID`/`USER_GID` no `.env` e `docker compose build`. Para arranxar os xa creados: `sudo chown -R $USER: www`. |
-| VS Code avisa de `docker command not found` (`spawn docker ENOENT`) con Docker en marcha | VS Code está intentando reabrir un Dev Container dun cartafol que xa non existe (por exemplo, tras mover a raíz web ou reinstalar). Abre a contorna actual con `daw-code` → **Reopen in Container** e borra a entrada antiga en `Ctrl+R` (*Open Recent*). En Linux/macOS, `install-linux.sh` e `daw-code` limpan automaticamente esas referencias obsoletas de DAW Dev cando VS Code está pechado. |
+| VS Code avisa de `docker command not found` (`spawn docker ENOENT`) con Docker en marcha | VS Code está intentando reabrir un Dev Container dun cartafol que xa non existe (por exemplo, tras mover a raíz web ou reinstalar). Abre a contorna actual con `daw-code` e borra a entrada antiga en `Ctrl+R` (*Open Recent*). En Linux/macOS, `install-linux.sh` e `daw-code` limpan automaticamente esas referencias obsoletas de DAW Dev cando VS Code está pechado. |
 
 ## Estrutura
 

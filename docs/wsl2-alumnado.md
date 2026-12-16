@@ -18,7 +18,7 @@ daw-help
 daw-start       # Só PHP e Apache; tamén funciona daw-star
 daw-start-all   # Inclúe MariaDB e phpMyAdmin
 daw-stop        # Conserva os teus ficheiros e a BD
-daw-code        # Abre ~/html en VS Code conectado a WSL
+daw-code        # Abre ~/html directamente no Dev Container de VS Code (-Wsl para WSL, -Local para Windows)
 daw-web-root -Open   # Abre a raíz web no Explorador de ficheiros
 daw-wsl-shell   # Abre a distribución linux no teu cartafol persoal (html, data e angular)
 daw-shell   # Abre o contedor de Apache e PHP
@@ -29,7 +29,7 @@ No Explorador, o teu traballo na aula está en `\\wsl.localhost\linux\home\ad`: 
 en `.daw`. O acceso directo **«DAW - Web»** do Escritorio abre `html`.
 
 Para traballar con **VS Code e Dev Containers** (recomendado):
-Executa `daw-code -Container` en calquera terminal de Windows: VS Code abre `html` directamente no contedor. Con `daw-code`, ábreo en WSL e detecta a configuración; fai clic en **«Reopen in Container»** no cadro emerxente inferior (ou preme `F1` e elixe **«Dev Containers: Reopen in Container»**). As extensións de VS Code quedan preinstaladas durante a preparación da aula.
+Executa `daw-code` en calquera terminal de Windows: VS Code abre `html` directamente no contedor (sen precisar `daw-start` antes; `-Container` mantense como alias). Con `daw-code -Wsl`, ábreo en WSL e detecta a configuración; fai clic en **«Reopen in Container»** no cadro emerxente inferior (ou preme `F1` e elixe **«Dev Containers: Reopen in Container»**). As extensións de VS Code quedan preinstaladas durante a preparación da aula.
 
 Para entrar no teu cartafol persoal directamente en WSL:
 
@@ -226,7 +226,7 @@ Se conservas unha instalación anterior en `~/dwcs`, usa esa ruta nos atallos.
 
 Estes pasos son para a instalación manual en Debian. Tamén podes usar
 [VS Code dentro do contedor](windows11-contedores.md#integración-con-vs-code-en-windows-11).
-Na aula, abre o Dev Container con `daw-code -Container` e engade
+Na aula, abre o Dev Container con `daw-code` e engade
 `?XDEBUG_TRIGGER=1` ao enderezo da páxina que queres depurar.
 
 ### Ver os ficheiros desde Windows

@@ -238,8 +238,8 @@ Comandos dispoñibles:
   daw-start-angular   Alias de daw-start-frontend.
   daw-start-doc  Arranca a documentación sen conexión: PHP (8080), web: HTML, HTTP e CSS (5042)
                  e Laravel (8088).
-  daw-code       Abre no perfil DWCS - PHP de VS Code a raíz web, se ten .devcontainer
-                 (na aula, ~/html), ou o proxecto.
+  daw-code       Abre o Dev Container no perfil DWCS - PHP de VS Code (--container é alias;
+                 --local abre o cartafol local sen contedor).
   daw-web-root   Amosa a ruta da raíz web de Apache no sistema anfitrión.
   daw-stop       Para os contedores da contorna DAW Dev sen borrar datos.
   daw-stop-all   Para todos os contedores: backend, db, db-admin, frontend e documentación.
@@ -411,6 +411,31 @@ case "$ACTION" in
         list_commands "${1:-}"
         ;;
     code)
+        code_mode=default
+        code_args=()
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --local)
+                    [[ $code_mode != container ]] || { echo 'Erro: escolle só unha opción entre --container e --local.' >&2; exit 2; }
+                    code_mode=local
+                    shift
+                    ;;
+                --container)
+                    [[ $code_mode != local ]] || { echo 'Erro: escolle só unha opción entre --container e --local.' >&2; exit 2; }
+                    code_mode=container
+                    shift
+                    ;;
+                --)
+                    shift
+                    code_args+=("$@")
+                    break
+                    ;;
+                *)
+                    code_args+=("$1")
+                    shift
+                    ;;
+            esac
+        done
         # Se a raíz web ten o seu propio .devcontainer, é o espazo de traballo: na aula, ~/html (a
         # contorna está en ~/.daw), ou unha instalación local con WWW_DIR fóra do proxecto.
         workspace=$PROJECT_DIR
@@ -426,7 +451,41 @@ case "$ACTION" in
         if command -v python3 >/dev/null 2>&1; then
             python3 "$SCRIPT_DIR/daw_helpers.py" prune-vscode-stale --quiet || true
         fi
-        "$code_bin" --new-window --profile 'DWCS - PHP' "$workspace" "$@"
+        if [[ $code_mode != local ]]; then
+            ext_dir=${DAW_VSCODE_EXTENSIONS_DIR:-$HOME/.vscode/extensions}
+            has_dc_ext=0
+            for ext in "$ext_dir"/ms-vscode-remote.remote-containers-*; do
+                if [[ -d $ext ]]; then
+                    has_dc_ext=1
+                    break
+                fi
+            done
+            if [[ $has_dc_ext -eq 1 && -f $workspace/.devcontainer/devcontainer.json ]] && command -v python3 >/dev/null 2>&1; then
+                dc_uri=$(python3 "$SCRIPT_DIR/daw_helpers.py" devcontainer-uri "$workspace")
+                if ((${#code_args[@]})); then
+                    "$code_bin" --new-window --profile 'DWCS - PHP' --folder-uri "$dc_uri" "${code_args[@]}"
+                else
+                    "$code_bin" --new-window --profile 'DWCS - PHP' --folder-uri "$dc_uri"
+                fi
+                exit $?
+            fi
+            if [[ $code_mode == container ]]; then
+                if [[ $has_dc_ext -ne 1 ]]; then
+                    echo 'Erro: precísase a extensión Dev Containers (ms-vscode-remote.remote-containers) para daw-code --container.' >&2
+                elif [[ ! -f $workspace/.devcontainer/devcontainer.json ]]; then
+                    echo "Erro: non se atopou .devcontainer/devcontainer.json en $workspace." >&2
+                else
+                    echo 'Erro: daw-code --container require Python 3.' >&2
+                fi
+                exit 1
+            fi
+            echo 'Aviso: non se atopou a extensión Dev Containers ou a súa configuración; ábrese en local. Usa daw-code --local para omitir esta comprobación.' >&2
+        fi
+        if ((${#code_args[@]})); then
+            "$code_bin" --new-window --profile 'DWCS - PHP' "$workspace" "${code_args[@]}"
+        else
+            "$code_bin" --new-window --profile 'DWCS - PHP' "$workspace"
+        fi
         ;;
     web-root)
         if ! command -v python3 >/dev/null; then

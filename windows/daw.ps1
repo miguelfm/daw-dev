@@ -7,6 +7,7 @@ $ProjectPath = $null
 $LinuxUser = $null
 $Open = $false
 $Local = $false
+$Wsl = $false
 $Container = $false
 $PackageDirectory = $null
 $SkipVSCode = $false
@@ -51,6 +52,7 @@ while ($i -lt $rawArgs.Count) {
         '-packagedirectory' { $v = & $readNext; if ($null -ne $v) { $PackageDirectory = [string]$v } }
         '-open'             { $Open = & $readSwitch }
         '-local'            { $Local = & $readSwitch }
+        '-wsl'              { $Wsl = & $readSwitch }
         '-container'        { $Container = & $readSwitch }
         '-skipvscode'       { $SkipVSCode = & $readSwitch }
         '-reinstall'        { $Reinstall = & $readSwitch }
@@ -214,7 +216,7 @@ function Get-DawWslDevContainerUri([string]$HostPath, [string]$LinuxWorkspacePat
 }
 
 function Get-DawDevContainerCommand([string]$CodeExe, [string]$CodeCommand) {
-    $extensions = Join-Path $env:USERPROFILE '.vscode\extensions'
+    $extensions = if ($env:DAW_VSCODE_EXTENSIONS_DIR) { $env:DAW_VSCODE_EXTENSIONS_DIR } else { Join-Path $env:USERPROFILE '.vscode\extensions' }
     $extension = Get-ChildItem -LiteralPath $extensions -Directory -Filter 'ms-vscode-remote.remote-containers-*' -ErrorAction SilentlyContinue |
         Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'dev-containers-user-cli\bin\devcontainer.cmd') -PathType Leaf } |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -348,9 +350,9 @@ switch ($Action.ToLowerInvariant()) {
         Write-Output '  daw-web-shell: alias for daw-shell.'
         Write-Output '  daw-wsl-shell: open the WSL distribution at your home (html, data, angular) or project, without starting Docker.'
         Write-Output '  daw-laravel-new: create a Laravel project inside backend (--css, --db, --api).'
-        Write-Output '  daw-code: open the project directly in VS Code.'
-        Write-Output '  daw-code -Container: open the project directly in its PHP Dev Container.'
-        Write-Output '  daw-code -Local: edit in Windows without VS Code Server.'
+        Write-Output '  daw-code: open the project directly in its PHP Dev Container (-Container is an alias).'
+        Write-Output '  daw-code -Wsl: open the project in VS Code via Remote - WSL without the Dev Container.'
+        Write-Output '  daw-code -Local: edit in Windows without VS Code Server or Dev Container.'
         Write-Output '  daw-web-root: show the Windows and WSL paths to the Apache web root.'
         Write-Output '                Add -Open to open the Windows path in File Explorer.'
         Write-Output '  daw-www: show only the Windows path (also accepts -Open).'
@@ -367,8 +369,13 @@ switch ($Action.ToLowerInvariant()) {
         exit $LASTEXITCODE
     }
     'code' {
-        if ($Local -and $Container) { throw 'Choose either -Local or -Container.' }
-        $codeCmd = 'C:\Program Files\Microsoft VS Code\bin\code.cmd'
+        if (($Local -and $Container) -or ($Local -and $Wsl) -or ($Wsl -and $Container)) {
+            throw 'Choose only one of -Container, -Wsl or -Local.'
+        }
+        if ($Wsl -and -not $ProjectPath.StartsWith('/')) {
+            throw '-Wsl requires a project inside WSL.'
+        }
+        $codeCmd = if ($env:DAW_CODE_CMD) { $env:DAW_CODE_CMD } else { 'C:\Program Files\Microsoft VS Code\bin\code.cmd' }
         if (-not (Test-Path -LiteralPath $codeCmd -PathType Leaf)) {
             $command = Get-Command code.cmd -ErrorAction SilentlyContinue
             if (-not $command) { throw 'Non se atopou VS Code no equipo.' }
@@ -380,6 +387,9 @@ switch ($Action.ToLowerInvariant()) {
         $targetPath = $ProjectPath
         $workspacePath = $ProjectPath
         $useWslRemote = $ProjectPath.StartsWith('/') -and -not $Local
+        $explicitContainer = $Container
+        $openContainer = -not $Local -and -not $Wsl
+        $extensions = if ($env:DAW_VSCODE_EXTENSIONS_DIR) { $env:DAW_VSCODE_EXTENSIONS_DIR } else { Join-Path $env:USERPROFILE '.vscode\extensions' }
         if ($ProjectPath.StartsWith('/')) {
             & wsl.exe @wslArgs --exec test -d $ProjectPath
             if ($LASTEXITCODE -ne 0) { throw "The project directory is unavailable in ${Distribution}:$ProjectPath" }
@@ -393,42 +403,68 @@ switch ($Action.ToLowerInvariant()) {
             if ($workspacePath.Length -gt 1) { $workspacePath = $workspacePath.TrimEnd('/') }
             $targetPath = "\\wsl.localhost\$Distribution" + ($workspacePath -replace '/', '\')
         }
-        if ($useWslRemote) { Initialize-DawCodeCache $codeExe -ForContainer:$Container }
-        if ($Container) {
+        if ($openContainer) {
             if ($useWslRemote) {
-                $extensions = Join-Path $env:USERPROFILE '.vscode\extensions'
                 $extension = Get-ChildItem -LiteralPath $extensions -Directory -Filter 'ms-vscode-remote.remote-containers-*' -ErrorAction SilentlyContinue |
                     Select-Object -First 1
-                if (-not $extension) { throw 'The Dev Containers extension is required for daw-code -Container.' }
-                # Tamén o fai initializeCommand, pero desde Windows pode non chegar a WSL: retira o
-                # contedor web que non teña a definición actual do Dev Container, que o reutilizaría.
-                & wsl.exe @wslArgs --cd $ProjectPath --exec bash scripts/daw.sh prepare-devcontainer
-                if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not check the web container before opening the Dev Container.' }
-                $rawConfig = & wsl.exe @wslArgs --exec cat "$workspacePath/.devcontainer/devcontainer.json"
-                if ($LASTEXITCODE -ne 0) {
-                    throw "devcontainer.json was not found in ${Distribution}:$workspacePath/.devcontainer"
-                }
-                $containerFolder = $workspacePath
-                try {
-                    $configJson = ($rawConfig | Where-Object { $_ -notmatch '^\s*//' }) -join "`n" | ConvertFrom-Json
-                    if ($configJson.workspaceFolder -and $configJson.workspaceFolder.StartsWith('/')) {
-                        $containerFolder = $configJson.workspaceFolder.TrimEnd('/')
+                if (-not $extension) {
+                    if ($explicitContainer) { throw 'The Dev Containers extension is required for daw-code -Container.' }
+                    Write-Warning 'Dev Containers extension not found; opening in WSL instead. Use -Wsl to skip this check.'
+                    $openContainer = $false
+                } else {
+                    & wsl.exe @wslArgs --exec test -f "$workspacePath/.devcontainer/devcontainer.json"
+                    if ($LASTEXITCODE -ne 0) {
+                        if ($explicitContainer) { throw "devcontainer.json was not found in ${Distribution}:$workspacePath/.devcontainer" }
+                        Write-Warning "devcontainer.json was not found in ${Distribution}:$workspacePath/.devcontainer; opening in WSL instead."
+                        $openContainer = $false
+                    } else {
+                        Initialize-DawCodeCache $codeExe -ForContainer
+                        Show-DawOtherWslWarning $Distribution
+                        # Tamén o fai initializeCommand, pero desde Windows pode non chegar a WSL: retira o
+                        # contedor web que non teña a definición actual do Dev Container, que o reutilizaría.
+                        & wsl.exe @wslArgs --cd $ProjectPath --exec bash scripts/daw.sh prepare-devcontainer
+                        if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not check the web container before opening the Dev Container.' }
+                        $rawConfig = & wsl.exe @wslArgs --exec cat "$workspacePath/.devcontainer/devcontainer.json"
+                        $containerFolder = $workspacePath
+                        if ($LASTEXITCODE -eq 0) {
+                            try {
+                                $configJson = ($rawConfig | Where-Object { $_ -notmatch '^\s*//' }) -join "`n" | ConvertFrom-Json
+                                if ($configJson.workspaceFolder -and $configJson.workspaceFolder.StartsWith('/')) {
+                                    $containerFolder = $configJson.workspaceFolder.TrimEnd('/')
+                                }
+                            } catch { }
+                        }
+                        # En WSL, a CLI de Dev Containers falla en VS Code >= 1.122 con rutas \\wsl.localhost
+                        # (ERR_UNC_HOST_NOT_ALLOWED) e non pasa localDocker=false nin configFile: ábrese co URI directo.
+                        $uri = Get-DawWslDevContainerUri -HostPath $targetPath -LinuxWorkspacePath $workspacePath -ContainerWorkspaceFolder $containerFolder
+                        Start-Process -FilePath $codeExe -ArgumentList @('--folder-uri', $uri) -WorkingDirectory $env:USERPROFILE
+                        exit 0
                     }
-                } catch { }
-                # En WSL, a CLI de Dev Containers falla en VS Code >= 1.122 con rutas \\wsl.localhost
-                # (ERR_UNC_HOST_NOT_ALLOWED) e non pasa localDocker=false nin configFile: ábrese co URI directo.
-                $uri = Get-DawWslDevContainerUri -HostPath $targetPath -LinuxWorkspacePath $workspacePath -ContainerWorkspaceFolder $containerFolder
-                Start-Process -FilePath $codeExe -ArgumentList @('--folder-uri', $uri) -WorkingDirectory $env:USERPROFILE
-                exit 0
+                }
+            } else {
+                $devConfig = Join-Path $targetPath '.devcontainer\devcontainer.json'
+                $cliExtension = Get-ChildItem -LiteralPath $extensions -Directory -Filter 'ms-vscode-remote.remote-containers-*' -ErrorAction SilentlyContinue |
+                    Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'dev-containers-user-cli\bin\devcontainer.cmd') -PathType Leaf } |
+                    Select-Object -First 1
+                if (-not $cliExtension -or -not (Test-Path -LiteralPath $devConfig -PathType Leaf)) {
+                    if ($explicitContainer) {
+                        if (-not $cliExtension) { throw 'The Dev Containers extension is required for daw-code -Container.' }
+                        throw "devcontainer.json was not found in $targetPath\.devcontainer"
+                    }
+                    Write-Warning 'Dev Containers extension or configuration not found; opening locally instead. Use -Local to skip this check.'
+                    $openContainer = $false
+                } else {
+                    $devContainer = Get-DawDevContainerCommand $codeExe $codeCmd
+                    # Tamén o fai initializeCommand, pero desde Windows pode non chegar a WSL: retira o
+                    # contedor web que non teña a definición actual do Dev Container, que o reutilizaría.
+                    & wsl.exe @wslArgs --cd $ProjectPath --exec bash scripts/daw.sh prepare-devcontainer
+                    if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not check the web container before opening the Dev Container.' }
+                    & $devContainer open $targetPath --disable-telemetry
+                    exit $LASTEXITCODE
+                }
             }
-            $devContainer = Get-DawDevContainerCommand $codeExe $codeCmd
-            # Tamén o fai initializeCommand, pero desde Windows pode non chegar a WSL: retira o
-            # contedor web que non teña a definición actual do Dev Container, que o reutilizaría.
-            & wsl.exe @wslArgs --cd $ProjectPath --exec bash scripts/daw.sh prepare-devcontainer
-            if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not check the web container before opening the Dev Container.' }
-            & $devContainer open $targetPath --disable-telemetry
-            exit $LASTEXITCODE
         }
+        if ($useWslRemote) { Initialize-DawCodeCache $codeExe }
         $codeArgs = if ($useWslRemote) {
             $path = ($workspacePath -split '/' | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/'
             @('--folder-uri', "vscode-remote://wsl+$Distribution$path")

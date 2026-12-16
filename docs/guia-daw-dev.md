@@ -132,7 +132,7 @@ As ordes `daw-*` son iguais en Linux (Bash, Zsh ou Fish) e en Windows
 | `daw-start-doc` | Arranca a documentación sen conexión (`daw-stop-doc` páraa) |
 | `daw-status` | Amosa os contedores, o seu estado e os portos |
 | `daw-logs` | Segue os rexistros dos contedores. Preme `Ctrl+C` para saír |
-| `daw-code` | Abre a raíz web en Visual Studio Code (en Windows tamén `-Container` e `-Local`) |
+| `daw-code` | Abre o proxecto directamente no Dev Container de VS Code (en Windows tamén `-Wsl` e `-Local`; en Linux/macOS `--local`) |
 | `daw-web-root` | Amosa a ruta da raíz web (en Windows, `-Open` ábrea no Explorador) |
 | `daw-shell` | Abre a terminal do contedor de Apache e PHP como `ad` |
 | `daw-laravel-new` | Crea un proxecto Laravel (`--css`, `--db`, `--api`) na raíz web |
@@ -204,12 +204,13 @@ Para traballar con Git, Docker ou `curl --manual` fóra do contedor:
 
 ## Traballar con Visual Studio Code
 
-- **En Linux.** Executa `daw-code` para abrir a raíz web en VS Code. Preme
-  **Reopen in Container** no aviso emerxente (ou `F1` → **Dev Containers:
-  Reopen in Container**) para traballar dentro do contedor de PHP.
-- **En Windows.** Executa `daw-code -Container` para abrir directamente o Dev
-  Container, ou `daw-code` para abrir en WSL e despois escoller **Dev
-  Containers: Reopen in Container**.
+- **En Linux e macOS.** Executa `daw-code` para abrir directamente o Dev
+  Container da raíz web en VS Code (ou `daw-code --local` para abrir o cartafol
+  local e premer **Reopen in Container** se o prefires).
+- **En Windows.** Executa `daw-code` para abrir directamente o Dev Container
+  (sen precisar `daw-start` antes; `-Container` mantense como alias). Usa
+  `daw-code -Wsl` se prefires abrir en WSL sen contedor, ou `daw-code -Local`
+  para editar localmente en Windows.
 
 Dentro do Dev Container, o Explorador amosa directamente os teus cartafoles en
 `~/html` (`/home/ad/html`). Abre **Terminal → New Terminal** para traballar
@@ -265,8 +266,7 @@ Para depurar unha petición con Xdebug desde VS Code dentro do contedor:
   aínda con Docker instalado e en marcha.** Ocorre cando VS Code tenta reabrir
   un Dev Container dun cartafol que xa non existe (por exemplo, tras mover a
   raíz web ou reinstalar a contorna). Non fai falta reinstalar Docker: abre a
-  contorna actual con `daw-code` → **Reopen in Container** (ou `daw-code
-  -Container` en Windows) e elimina as entradas antigas en **File → Open
+  contorna actual con `daw-code` e elimina as entradas antigas en **File → Open
   Recent** (`Ctrl+R`). En Linux e macOS, `./scripts/install-linux.sh` e
   `daw-code` limpan automaticamente esas referencias obsoletas de DAW Dev cando
   VS Code está pechado.
