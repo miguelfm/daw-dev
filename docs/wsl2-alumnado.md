@@ -15,7 +15,7 @@ de PowerShell ou CMD:
 
 ```powershell
 daw-help
-daw-start       # Só PHP e Apache; tamén funciona daw-star
+daw-start       # Só PHP e Apache
 daw-start-all   # Inclúe MariaDB e phpMyAdmin
 daw-stop        # Conserva os teus ficheiros e a BD
 daw-code        # Abre ~/html directamente no Dev Container de VS Code (-Wsl para WSL, -Local para Windows)

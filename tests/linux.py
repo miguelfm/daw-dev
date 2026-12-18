@@ -125,10 +125,13 @@ def test_install_daw_commands(base):
           and 'daw-publicar' not in bashrc,
           (bashrc, fishrc))
 
-    # 3. Idempotent re-run does not duplicate blocks
+    # 3. Idempotent re-run does not duplicate blocks and prunes obsolete daw.sh symlinks
+    stale = bin_dir / 'daw-star'
+    stale.symlink_to(repo / 'scripts/daw.sh')
     run('bash', str(repo / 'scripts/install-daw-commands.sh'), env=env)
-    check('install-daw-commands.sh is idempotent across re-runs',
-          (home / '.bashrc').read_text(encoding='utf-8').count('# >>> DAW DEV LINUX >>>') == 1)
+    check('install-daw-commands.sh is idempotent across re-runs and removes obsolete daw.sh symlinks',
+          (home / '.bashrc').read_text(encoding='utf-8').count('# >>> DAW DEV LINUX >>>') == 1
+          and not stale.exists() and not stale.is_symlink())
 
     # 4. --uninstall removes only daw.sh symlinks and shell blocks, keeping personal files
     unrelated = bin_dir / 'daw-custom'

@@ -65,7 +65,6 @@ public static class DawEnvironmentBroadcast {
 $commands = [ordered]@{
     'daw-activate' = 'activate'
     'daw-start' = 'start'
-    'daw-star' = 'start'
     'daw-start-all' = 'start-all'
     'daw-start-db' = 'start-db'
     'daw-start-frontend' = 'start-frontend'

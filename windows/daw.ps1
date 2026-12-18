@@ -334,7 +334,6 @@ switch ($Action.ToLowerInvariant()) {
         Write-Output '  daw-activate: install or update the classroom setup from its deployed package.'
         Write-Output '                -Reinstall replaces a distribution from another package and deletes all its files.'
         Write-Output '  daw-start: start only the backend (PHP and Apache) without starting dependencies.'
-        Write-Output '  daw-star: alias for daw-start.'
         Write-Output '  daw-start-all: start backend, db (MariaDB) and db-admin (phpMyAdmin).'
         Write-Output '  daw-start-db: start MariaDB and the backend together.'
         Write-Output '  daw-start-frontend: start the frontend (Angular); connect VS Code by SSH to dwcc-angular.'

@@ -41,8 +41,6 @@ try {
     if ($running.Count -ne 1 -or $running[0].Trim() -ne 'backend') { throw 'daw-start non deixou só o backend na conta de proba.' }
     $report.WebOnly = $true
     Daw 'daw-stop'
-    Daw 'daw-star'
-    $report.StartAlias = $true
     Daw 'daw-start-all'
     $report.WebHttpStatus = (Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost/index.php' -TimeoutSec 15).StatusCode
     $report.PhpMyAdminStatus = (Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:8081' -TimeoutSec 15).StatusCode

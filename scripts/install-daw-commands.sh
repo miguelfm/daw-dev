@@ -179,6 +179,25 @@ for cmd in "${TO_INSTALL[@]}"; do
     ln -sfn "$DAW_SH" "$BIN_DIR/$cmd"
 done
 
+# Retira ligazóns obsoletas en BIN_DIR que seguen apuntando ao mesmo daw.sh
+# (por exemplo, alias retirados como daw-star), sen tocar ficheiros alleos.
+while IFS= read -r target; do
+    [[ -n $target && -L $target ]] || continue
+    name=$(basename "$target")
+    keep=0
+    for cmd in "${COMMANDS[@]}"; do
+        if [[ $name == "$cmd" ]]; then
+            keep=1
+            break
+        fi
+    done
+    [[ $keep -eq 0 ]] || continue
+    target_real=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$target")
+    if [[ $target_real == "$daw_real" ]]; then
+        rm -f -- "$target"
+    fi
+done < <(find "$BIN_DIR" -maxdepth 1 -type l \( -name 'daw' -o -name 'daw-*' \) | sort)
+
 if [[ $UPDATE_SHELL -eq 1 ]]; then
     update_shell_configs install "${SHELL_NAMES[@]}"
 fi

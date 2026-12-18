@@ -622,7 +622,7 @@ Abre unha terminal nova despois da primeira instalación:
 
 | Comando | Resultado |
 |---|---|
-| `daw-start` ou `daw-star` | Só PHP + Apache; sen arrancar as dependencias |
+| `daw-start` | Só PHP + Apache; sen arrancar as dependencias |
 | `daw-start-db` | Web + MariaDB |
 | `daw-start-all` | Web + MariaDB + phpMyAdmin |
 | `daw-stop` | Para os servizos e conserva a BD e o código |

@@ -158,8 +158,8 @@ rename_old_images() {
 }
 
 # Fonte única da lista de ordes daw-* (sen táboas asociativas, compatible con Bash 3.2 de macOS).
-LINUX_COMMANDS='daw daw-start daw-star daw-start-all daw-start-db daw-start-frontend daw-start-angular daw-start-doc daw-code daw-web-root daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-shell daw-shell daw-laravel-new daw-publicar daw-help'
-MODEL_COMMANDS='daw daw-start daw-star daw-start-all daw-start-db daw-start-doc daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-root daw-web-shell daw-shell daw-laravel-new daw-help'
+LINUX_COMMANDS='daw daw-start daw-start-all daw-start-db daw-start-frontend daw-start-angular daw-start-doc daw-code daw-web-root daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-shell daw-shell daw-laravel-new daw-publicar daw-help'
+MODEL_COMMANDS='daw daw-start daw-start-all daw-start-db daw-start-doc daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-root daw-web-shell daw-shell daw-laravel-new daw-help'
 
 list_commands() {
     local mode=${1:-linux} list cmds
@@ -264,7 +264,7 @@ PROG_NAME="$(basename "$0")"
 ACTION=""
 
 case "$PROG_NAME" in
-    daw-start|daw-star) ACTION="start" ;;
+    daw-start)          ACTION="start" ;;
     daw-start-all)      ACTION="start-all" ;;
     daw-start-db)       ACTION="start-db" ;;
     daw-start-frontend|daw-start-angular) ACTION="start-frontend" ;;
