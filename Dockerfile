@@ -2,6 +2,12 @@
 # Inclúe: Apache + mod_php, Xdebug, Composer, Node.js/npm (Vite/Laravel),
 # clientes MariaDB/SQLite, Hurl, git e ferramentas básicas de shell.
 ARG PHP_VERSION=8.6
+
+# Imaxes das que só se copian ferramentas. Van en liñas FROM, e non en COPY --from=imaxe:versión,
+# porque Dependabot só vixía as liñas FROM.
+FROM node:26.13.1-bookworm AS node
+FROM ghcr.io/mlocati/install-php-extensions:0.14.1 AS instalador
+
 FROM php:${PHP_VERSION}-apache
 
 # UID/GID do usuario do anfitrión (Linux). Así os ficheiros que crea PHP
@@ -18,13 +24,12 @@ COPY docker/apache/daw-dev.conf /etc/apache2/conf-available/daw-dev.conf
 RUN a2enconf daw-dev && a2enmod rewrite headers \
     && echo "umask 002" >> /etc/apache2/envvars
 
-# Instalador de extensións: compila, activa e limpa as dependencias de
-# compilación nun só paso (imaxe máis pequena e build máis rápido que pecl).
-COPY --from=mlocati/php-extension-installer:2.13.4 /usr/bin/install-php-extensions /usr/local/bin/
+# Instalador de extensións: compila, activa e limpa as dependencias de compilación nun só paso.
+COPY --from=instalador /usr/bin/install-php-extensions /usr/local/bin/
 
 # Node.js 26 + npm (mesma versión fixada ca docker/angular/Dockerfile, para Vite/Tailwind en Laravel)
-COPY --from=node:26.13.1-bookworm /usr/local/bin/node /usr/local/bin/node
-COPY --from=node:26.13.1-bookworm /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
@@ -59,10 +64,11 @@ RUN set -eu; \
     && rm -rf /tmp/hurl.deb /var/lib/apt/lists/*
 
 # Extensións de PHP habituais no módulo (incluído Laravel) + Xdebug + Composer
-# Xdebug 3.6.0alpha1 publica o código en GitHub.
+# Xdebug 3.6.0alpha1 publica o código en GitHub: compílase desde a súa etiqueta, sen PECL, que
+# a imaxe oficial de PHP 8.6 xa non trae.
 # mbstring (mb_strlen() e as demais funcións mb_) viña compilada na
 # imaxe oficial de PHP 8.5, pero a de PHP 8.6 xa non a trae.
-RUN install-php-extensions \
+RUN install-php-extensions --install-composer \
         bcmath \
         mbstring \
         pcntl \
@@ -71,8 +77,7 @@ RUN install-php-extensions \
         intl \
         zip \
         gd \
-        xdebug/xdebug@refs/tags/3.6.0alpha1 \
-        @composer
+        gh:xdebug/xdebug@3.6.0alpha1
 
 # php.ini de desenvolvemento (display_errors=On, E_ALL...) como base
 RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"

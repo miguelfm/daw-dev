@@ -1,33 +1,28 @@
 version: 2
 updates:
+  # Dependabot só le as liñas FROM: por iso os Dockerfile declaran nelas todas as imaxes, tamén
+  # as que só serven para copiar ferramentas. Os dous directorios van xuntos, nunha soa PR,
+  # porque levan a mesma versión de Node.js (compróbao tests/linux.py).
+  # MariaDB e phpMyAdmin súbense á man en compose.yaml: a súa versión vai nunha variable do .env,
+  # e Dependabot non le "imaxe:${VERSION:-x}".
   - package-ecosystem: "docker"
-    directory: "/"
+    directories:
+      - "/"
+      - "/docker/angular"
     schedule:
       interval: "weekly"
       day: "monday"
-    labels:
-      - "dependencies"
-
-  - package-ecosystem: "docker"
-    directory: "/docker/angular"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    labels:
-      - "dependencies"
-
-  - package-ecosystem: "docker-compose"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    labels:
-      - "dependencies"
+    groups:
+      imaxes:
+        patterns:
+          - "*"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
-    labels:
-      - "dependencies"
+    groups:
+      accions:
+        patterns:
+          - "*"

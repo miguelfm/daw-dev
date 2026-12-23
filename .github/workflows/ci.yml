@@ -5,12 +5,19 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    # Cada luns: reconstrúe as imaxes coas actualizacións de seguridade de PHP e Debian
+    # Cada luns: reconstrúe as imaxes sen caché, coas actualizacións de seguridade de PHP e Debian.
+    # Coa caché, mentres a imaxe base non cambiaba, publicábase outra vez a mesma.
     - cron: "0 4 * * 1"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# En main as execucións agardan unha pola outra: se non, a dun commit anterior podería rematar a
+# última e publicar a súa imaxe por riba da nova.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PHP_VERSION: "8.6"
@@ -19,6 +26,7 @@ jobs:
   probas:
     name: Probas
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -26,6 +34,12 @@ jobs:
         run: |
           echo "USER_UID=$(id -u)" >> "$GITHUB_ENV"
           echo "USER_GID=$(id -g)" >> "$GITHUB_ENV"
+
+      - name: Descargar as imaxes de base, con reintentos
+        shell: bash
+        run: |
+          sed -n 's/^FROM \([^ ]*\).*/\1/p' Dockerfile | sed "s/\${PHP_VERSION}/$PHP_VERSION/" | xargs ./tests/pull-images.sh
+          docker compose config --images db db-admin | xargs ./tests/pull-images.sh
 
       - name: Comprobar a contorna
         run: ./scripts/check.sh --build
@@ -57,6 +71,7 @@ jobs:
             platform: linux/arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
@@ -87,6 +102,7 @@ jobs:
           build-args: |
             PHP_VERSION=${{ env.PHP_VERSION }}
           labels: ${{ steps.meta.outputs.labels }}
+          no-cache: ${{ github.event_name == 'schedule' }}
           cache-from: type=gha,scope=php-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=php-${{ matrix.arch }}
 
@@ -128,6 +144,7 @@ jobs:
     needs: publicar-arch
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
@@ -176,6 +193,7 @@ jobs:
             platform: linux/arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
@@ -199,6 +217,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=daw-angular
             org.opencontainers.image.description=Node.js e Angular CLI con SSH para DWCC en DAW Dev
+          no-cache: ${{ github.event_name == 'schedule' }}
           cache-from: type=gha,scope=angular-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=angular-${{ matrix.arch }}
 
@@ -239,6 +258,7 @@ jobs:
     needs: angular-arch
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
