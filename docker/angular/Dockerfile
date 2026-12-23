@@ -1,4 +1,4 @@
-FROM node:26.13.1-bookworm
+FROM node:26.15.1-bookworm
 ARG ANGULAR_CLI_VERSION=22.3.0
 ENV NG_CLI_ANALYTICS=false
 RUN apt-get update && apt-get install -y --no-install-recommends openssh-server && rm -rf /var/lib/apt/lists/* && rm -f /etc/ssh/ssh_host_* && mkdir -p /run/sshd
