@@ -27,8 +27,8 @@ Todas as ordes supoñen:
 
 | Que cambiou en `daw-dev`? | Cómpre reconstruír `linux.tar.gz`? | Receita |
 |---|---|---|
-| Scripts (`daw.sh`, `laravel-new.sh`, `daw.ps1`), `compose.yaml`, `overlay/`, guías PDF ou lanzadores `daw-*` | **Non** | [Receita 1](#receita-1-scripts-compose-overlay-lanzadores-ou-guías) |
-| Nova versión de `ghcr.io/miguelfm/daw-php:8.6` coa mesma etiqueta (ex.: Node 26 + Hurl + SQLite, ou futuro **Xdebug 3.6.0 estable**) | **Non** | [Receita 2](#receita-2-actualizar-a-imaxe-daw-php86-sen-reconstruír-o-modelo) |
+| Scripts (`daw.sh`, `laravel-new.sh`, `daw.ps1`), `compose.yaml`, configuración de Apache ou MariaDB (`docker/`), `overlay/`, guías PDF ou lanzadores `daw-*` | **Non** | [Receita 1](#receita-1-scripts-compose-overlay-lanzadores-ou-guías) |
+| Nova versión de `ghcr.io/miguelfm/daw-php:8.6` coa mesma etiqueta (ex.: a do 23-12-2026, con PHP 8.6.1, ou futuro **Xdebug 3.6.0 estable**) | **Non** | [Receita 2](#receita-2-actualizar-a-imaxe-daw-php86-sen-reconstruír-o-modelo) |
 | Nova versión de `daw-angular:22` ou documentación sen conexión (`daw-doc-*`) | **Non** | [Receita 3](#receita-3-actualizar-angular-ou-a-documentación-sen-conexión) |
 | Nova extensión de VS Code (ex.: `onecentlin.laravel-blade`) ou actualización de VS Code nos postos (novo commit de VS Code Server) | **Non** | [Receita 4](#receita-4-extensións-de-vs-code-ou-actualización-de-vs-code-nos-postos) |
 | Varios cambios á vez (imaxes + extensións + scripts + `overlay/`) | **Non** | [Receita 5](#receita-5-posta-ao-día-completa-combinada) |
@@ -52,8 +52,9 @@ $todos = @(1..35)
 ## Receita 1: Scripts, Compose, `overlay/`, lanzadores ou guías
 
 Vale para cambios en `compose.yaml`, `scripts/daw.sh`, `scripts/laravel-new.sh`,
-`windows/daw.ps1`, `windows/install-daw-commands.ps1`, `windows/classroom/overlay/`,
-`docs/guia-*.pdf` ou variables por defecto (por exemplo cambiar `DAW_LARAVEL_CSS`).
+`docker/apache/`, `docker/mariadb/`, `windows/daw.ps1`, `windows/install-daw-commands.ps1`,
+`windows/classroom/overlay/`, `docs/guia-*.pdf` ou variables por defecto (por exemplo cambiar
+`DAW_LARAVEL_CSS`).
 
 ```powershell
 # 1. Actualizar os scripts do paquete local (conserva linux.tar.gz e o seu SHA256)
@@ -76,8 +77,8 @@ Vale para cambios en `compose.yaml`, `scripts/daw.sh`, `scripts/laravel-new.sh`,
 ## Receita 2: Actualizar a imaxe `daw-php:8.6` sen reconstruír o modelo
 
 Serve sempre que o CI publique unha `ghcr.io/miguelfm/daw-php:8.6` nova baixo a
-**mesma etiqueta `:8.6`** (por exemplo, para levar Node 26 + Hurl + SQLite ou,
-no futuro, **Xdebug 3.6.0 estable**).
+**mesma etiqueta `:8.6`** (por exemplo, a do 23-12-2026, con PHP 8.6.1, ou, no
+futuro, **Xdebug 3.6.0 estable**).
 
 `UpdateProject` e `daw-activate` gardan en `~/.daw/.daw-web-image.sha256` o
 SHA-256 do arquivo `daw-php.tar.gz` cargado. Cando o paquete leva un arquivo

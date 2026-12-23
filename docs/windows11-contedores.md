@@ -199,7 +199,7 @@ independentemente do cartafol actual do terminal. Respecta os portos que configu
 Os comandos de arranque manteñen unha sesión de WSL en segundo plano mentres
 haxa servizos do proxecto en marcha. Isto evita que WSL peche Debian ao rematar
 o lanzador e pare tamén os contedores. Non se abre ningunha xanela adicional.
-Tras `daw-stop`, a sesión remata nun máximo de 20 segundos. Un peche explícito
+A sesión remata arredor dun minuto despois de `daw-stop`. Un peche explícito
 con `wsl --shutdown` segue parando o contorno.
 
 ## Consola do backend
@@ -350,7 +350,8 @@ Composer. Para retomar a depuración no contedor, conecta con `daw-code`
 cando a descarga volva funcionar.
 
 Se `daw-start` non se recoñece, abre un terminal novo ou executa de novo o instalador.
-Se un porto está ocupado, cambia o valor correspondente no `.env` e executa `daw-start`.
+Se un porto está ocupado, cambia o valor correspondente no `.env` (por exemplo,
+`WEB_PORT=127.0.0.1:8090`) e executa `daw-start`.
 
 ### Localhost deixa de responder pouco despois do arranque
 

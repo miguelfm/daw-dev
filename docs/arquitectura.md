@@ -76,4 +76,22 @@ En GitHub Actions, `classroom.yml` executa o mesmo en Linux e nas dúas versión
 se aparece cancelado e sen pasos, non é un fallo, e repítese con `gh run rerun`.
 
 `ci.yml` constrúe e proba as imaxes e publícaas desde `main`. Cada luns reconstrúeas sen caché: coa caché, sen
-unha imaxe base nova, as actualizacións de seguridade non entraban.
+unha imaxe base nova, as actualizacións de seguridade non entraban. Os traballos que publican non se executan nas
+PR: un cambio neles, ou nas accións de GitHub que usan, só se proba ao fusionalo. Se fallan, segue publicada a
+imaxe anterior.
+
+## Documentación
+
+| Para | Ficheiros |
+|---|---|
+| Alumnado, tamén en PDF | `docs/guia-daw-dev.md`, `docs/guia-laravel-alumnado.md` e `docs/guia-angular-alumnado.md` |
+| Windows na casa | `docs/wsl2-administracion.md`, `docs/wsl2-alumnado.md`, `docs/windows11-contedores.md` e `docs/vscode-perfis.md` |
+| Aula | `docs/aula-windows11.md` (instalación), `docs/actualizacion-aula.md` (cambios) e `windows/classroom/README.md` (scripts) |
+| Rexistros dunha data, que non se actualizan | `docs/aula-correccions-*.md`, `docs/aula-despregamento-*.md` e `docs/aula-validacion.md` |
+
+A aula leva os PDF das guías do alumnado. Ao cambiar unha, xera tamén o seu PDF con
+[md2pdf](https://github.com/miguelfm/md2pdf), porque ningunha proba comproba que estea ao día:
+
+```bash
+md2pdf --no-toc docs/guia-daw-dev.md
+```

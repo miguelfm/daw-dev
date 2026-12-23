@@ -133,8 +133,9 @@ daw-laravel-new U6/tenda --db mariadb --db-name tenda
 ```
 
 Se usas un `--db-name` distinto de `dwcs`, crea antes esa base de datos en
-phpMyAdmin (<http://localhost:8081/>) con permisos para `ad` e executa
-`php artisan migrate`.
+phpMyAdmin (<http://localhost:8081/>) con permisos para `ad`. Con MariaDB en
+marcha, `daw-laravel-new` executa xa as migracións. Se non pode conectar, crea
+igual o proxecto e avisa: executa despois `php artisan migrate`.
 
 ## API REST e conexión con Angular (`--api`)
 
@@ -180,6 +181,10 @@ hurl tests/hurl/produtos.hurl
 - **Con `--css tailwind`, os estilos non se actualizan en quente.** Arranca Vite
   nun segundo terminal do contedor con `npm run dev -- --host 0.0.0.0` (porto
   `5173`). O ficheiro `vite.config.js` xa vén preparado para Docker.
+- **`daw-laravel-new` remata cun erro.** A propia orde elimina o proxecto que
+  quedou a medias: corrixe o que indica a mensaxe (case sempre, a conexión a
+  Internet) e repítea. Se só fallan as migracións ou `npm`, o proxecto queda
+  creado e a mensaxe di que orde executar.
 - **`daw-laravel-new` non se atopa.** No terminal do equipo, abre unha xanela
   nova (en Linux executa `./scripts/install-daw-commands.sh`; na aula de
   Windows executa calquera orde `daw-*` ou **Activar DAW Dev**). Dentro de

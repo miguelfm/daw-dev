@@ -123,13 +123,9 @@ cd ~/daw
 test -f .env || cp .env.example .env
 ```
 
-Para limitar os servizos ao equipo local, pon estes valores no `.env` antes de arrancar:
-
-```dotenv
-WEB_PORT=127.0.0.1:80
-PMA_PORT=127.0.0.1:8081
-DB_PORT=127.0.0.1:3306
-```
+Os servizos só atenden no teu equipo. Se xa tiñas un `.env` anterior ao 23-12-2026, comproba que
+`WEB_PORT`, `PMA_PORT` e `DB_PORT` levan `127.0.0.1:` diante do número (por exemplo,
+`WEB_PORT=127.0.0.1:80`): sen iso, ábrense tamén á rede.
 
 Executa `docker compose up -d` en Debian. A primeira vez descarga as imaxes e tarda
 uns minutos. Despois abre no navegador de Windows:
@@ -302,7 +298,7 @@ pásalle a saída ao profesorado.
 | <http://localhost> non carga | Abre Debian e executa `cd ~/daw && docker compose up -d`. Se segue sen responder (por exemplo, tras usar outra distribución de WSL2 con Docker na mesma sesión), pecha VS Code, executa `wsl --shutdown` en PowerShell e volve arrancar. |
 | `permission denied ... docker.sock` | Non fixeches o `wsl --shutdown` despois de instalar Docker (paso 1.3). |
 | `Cannot connect to the Docker daemon` | Dentro de Debian executa `sudo systemctl enable --now docker`. Se persiste, executa `wsl --shutdown` en PowerShell e volve abrir Debian. |
-| `port is already allocated` | Outro programa usa ese porto. Párao ou cambia o porto no `.env` do proxecto; por exemplo `WEB_PORT=127.0.0.1:8080`. |
+| `port is already allocated` | Outro programa usa ese porto. Párao ou cambia o porto no `.env` do proxecto; por exemplo `WEB_PORT=127.0.0.1:8090`. |
 | Os puntos de interrupción non paran | Abre o proxecto desde Debian con `code .` e comproba que abaixo á esquerda pon **WSL: Debian**. |
 | `wsl --install` dá o erro `0x80370102` ou di que falta virtualización | Se acabas de activar WSL, reinicia Windows. Se persiste, avisa ao profesorado para revisar a BIOS/UEFI e Plataforma de máquina virtual. |
 | Debian non aparece / `WSL_E_DISTRO_NOT_FOUND` | Despois de reiniciar, executa `wsl --install -d Debian` co teu usuario de Windows. |

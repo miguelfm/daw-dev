@@ -113,10 +113,11 @@ anfitrión dependen do tipo de instalación:
   cartafol oculto `~/.daw`. Garda os teus ficheiros nos tres cartafoles de
   traballo (`html`, `data` e `angular`).
 
-Apache executa PHP como `www-data`, que non pode escribir na raíz web nin en
-`data`. Se unha tarefa necesita que PHP cree ficheiros nun directorio, executa
-as ordes de permisos do enunciado no terminal do contedor (véxase *Abrir un
-terminal de Linux*).
+Na aula, Apache executa PHP como `www-data`, que non pode escribir na raíz web
+nin en `data`. Se unha tarefa necesita que PHP cree ficheiros nun directorio,
+executa as ordes de permisos do enunciado no terminal do contedor (véxase *Abrir
+un terminal de Linux*). Na casa execútao como `ad`, que si pode escribir: o que
+alí funciona sen esas ordes pode fallar na aula.
 
 ## Ordes diarias
 
@@ -158,7 +159,7 @@ terminal do equipo ou dentro de `daw-shell`), consulta a [guía de Laravel para 
 | HTML, HTTP e CSS (MDN) | <http://localhost:5042/> | `daw-start-doc` |
 | Documentación de Laravel 13.x | <http://localhost:8088/> | `daw-start-doc` |
 
-Estes portos son accesibles desde o propio computador. Apache amosa a listaxe
+Estes portos só atenden no propio computador. Apache amosa a listaxe
 de ficheiros ao abrir un cartafol; para executar un `index.php`, abre o seu
 enderezo completo. Para Laravel e Vite dentro de `daw-shell`, indica o enderezo
 de escoita (`php artisan serve --host=0.0.0.0` e `npm run dev -- --host 0.0.0.0`)
@@ -282,7 +283,7 @@ Para depurar unha petición con Xdebug desde VS Code dentro do contedor:
   `daw-code -Local` para seguir editando e `daw-shell` para usar PHP ou
   Composer.
 - **PHP non pode escribir un ficheiro (`Permission denied`).** O directorio
-  necesita os permisos que indica o enunciado: Apache é `www-data`.
+  necesita os permisos que indica o enunciado: na aula, Apache é `www-data`.
 - **Non podes gardar un ficheiro creado como `root`.** Devólvello a `ad`. Abre
   `daw-shell` e executa esta orde coa ruta do teu ficheiro:
 

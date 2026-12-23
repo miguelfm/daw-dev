@@ -79,8 +79,8 @@ do script funciona igual en local e en remoto.
 
 ### Opción A: en cada equipo
 
-1. Copia a carpeta `wsl/` do proxecto ao equipo (ou déixaa nunha carpeta compartida).
-2. Abre **PowerShell como administrador** e executa:
+1. Copia o ficheiro `windows/install-wsl.ps1` do proxecto ao equipo (ou déixao nunha carpeta compartida).
+2. Abre **PowerShell como administrador** na carpeta onde o deixaches e executa:
 
    ```powershell
    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass

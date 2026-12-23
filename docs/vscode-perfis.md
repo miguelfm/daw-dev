@@ -7,7 +7,10 @@ seus nomes reais.
 | Módulo | Perfil de VS Code | Carpeta que se abre |
 |---|---|---|
 | Programación, 1º DAW | `PROG - Java` | O proxecto Java no equipo |
-| DWCS, 2º DAW | `DWCS - PHP` | `~/html` na aula ou a raíz do repositorio nunha instalación persoal, reaberta no contedor |
+| DWCS, 2º DAW | `DWCS - PHP` | O código web (`~/html` na aula, `~/Documents/daw/html` con `install-linux.sh`) ou a raíz do repositorio, reaberta no contedor |
+
+En Linux e macOS, `daw-code` abre sempre o perfil `DWCS - PHP`: se o teu ten outro
+nome, cámbiallo, porque VS Code crearía un baleiro.
 
 `daw-dev` prepara actualmente a contorna PHP. O perfil de Java precisa o seu
 JDK e as ferramentas correspondentes no equipo; seleccionar ese perfil non
@@ -19,8 +22,7 @@ engade Java ao contedor PHP.
    `.code-profile`, usa **Import Profile**. Para preparalos desde cero, crea
    un perfil para cada módulo.
 2. Na xanela de Programación, abre o proxecto Java e selecciona o seu perfil.
-3. Abre outra xanela con `~/html` na aula ou coa raíz do repositorio nunha
-   instalación persoal e selecciona o perfil de DWCS.
+3. Abre outra xanela coa carpeta de DWCS da táboa e selecciona o seu perfil.
 
 O perfil garda preferencias, extensións, atallos e fragmentos de código.
 VS Code lembra a asociación coa carpeta ou co espazo de traballo aberto;
@@ -36,19 +38,19 @@ Co perfil de DWCS seleccionado:
 
 1. Comproba que a extensión **Dev Containers**
    (`ms-vscode-remote.remote-containers`) está dispoñible no VS Code local.
-2. Na aula, `daw-code` abre `~/html` directamente no Dev Container (podes pasar
-   directamente ao paso 4). Se prefires abrir primeiro a carpeta fóra do
-   contedor, usa `daw-code -Wsl` (Windows) ou `daw-code --local` (Linux/macOS).
-   Nunha instalación persoal, abre a raíz do repositorio, onde están
-   `compose.yaml`, `.vscode/` e `.devcontainer/`.
+2. Executa `daw-code`, que abre a carpeta directamente no Dev Container (podes
+   pasar ao paso 4). Se prefires abrila primeiro fóra do contedor, usa
+   `daw-code -Wsl` (Windows) ou `daw-code --local` (Linux/macOS). Sen as ordes
+   `daw-*`, abre a raíz do repositorio, onde están `compose.yaml`, `.vscode/` e
+   `.devcontainer/`.
 3. Pulsa `Ctrl+Shift+P` e executa **Dev Containers: Reopen in Container**.
 4. Na xanela conectada, comproba o perfil activo e selecciona o de DWCS
    se fose necesario. A carpeta local e a do contedor teñen identidades distintas.
 
 A [configuración do devcontainer](../.devcontainer/devcontainer.json) abre
-o servizo `backend`, co usuario `ad` e o proxecto en `~/daw` (`/home/ad/daw`). Na aula, a
-contorna está oculta en `~/.daw` e VS Code abre o código web, `~/html`, coa configuración de
-`~/html/.devcontainer/devcontainer.json`.
+o servizo `backend`, co usuario `ad` e o proxecto en `~/daw` (`/home/ad/daw`). Na aula e coa
+instalación de `install-linux.sh`, VS Code abre o código web, en `~/html` no contedor, coa
+configuración do `.devcontainer/` dese cartafol.
 Declara **PHP Debug** (`xdebug.php-debug`), **Intelephense**
 (`bmewburn.vscode-intelephense-client`) e **Laravel Blade Snippets**
 (`onecentlin.laravel-blade`) para a contorna do contedor.

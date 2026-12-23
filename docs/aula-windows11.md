@@ -2,7 +2,8 @@
 
 Este procedemento está pensado para **contas persoais de alumnado**, WSL2 cunha distribución Debian chamada `linux` e Docker Engine.
 O profesor administra desde `172.21.34.100`; os equipos de alumnado son `172.21.34.1–35`.
-Os exemplos usan o dominio `iesrodolfoucha.es` e nomes `A34EQ01`…`A34EQ35`.
+Os exemplos usan o dominio `iesrodolfoucha.es` e nomes `A34EQ01`…`A34EQ35`: defínense só en
+[`daw-classroom.psm1`](../windows/classroom/README.md#rutas-e-nomes).
 Con `-Classroom 31 -Number 1` as mesmas ferramentas apuntan só ao equipo 01 da aula 31.
 
 Desde o 26/11/2026 o paquete chámase **DAW Dev** e substitúe sen migración a instalación anterior (DAW-Aula, distribución `Debian`, proxecto en `~/proxectos/daw-dev`): véxase [pasar á instalación DAW Dev](#pasar-á-instalación-daw-dev). Os paquetes anteriores non se poden reutilizar.
@@ -112,8 +113,8 @@ Debian persoal do profesor. Descarga a base oficial indicada no catálogo Micros
 Instala Docker desde o repositorio oficial e precarga PHP/Apache, MariaDB e phpMyAdmin.
 O modelo exportado non contén contedores nin volumes de BD. Conserva a distribución modelo para inspección.
 
-O código inicial procede de `git archive HEAD`, coa configuración e as guías versionadas
-da copia de traballo desde a que se executa o script. Non copia `.env` persoais, traballos non versionados de `www`, claves nin o perfil
+O código inicial procede de `git archive HEAD`, cos cambios sen gardar que teñan os ficheiros
+versionados da copia de traballo desde a que se executa o script. Non copia `.env` persoais, traballos non versionados de `www`, claves nin o perfil
 do profesor. O usuario Linux é `ad`, UID/GID 1000, con contrasinal bloqueado e acceso ao grupo Docker.
 Para administración Linux posterior, o propietario da distribución pode usar `wsl -d linux -u root`.
 Isto non lle concede permisos de administrador de Windows.
@@ -132,10 +133,11 @@ nin borres ningunha distribución con traballo. Para outro modelo, usa `-Distrib
 directorio de saída. `-BaseImagePath` permite reutilizar a descarga Debian, verificándoa contra o catálogo actual.
 
 Se falla só a descarga das imaxes, `-Resume` continúa o mesmo modelo a partir do checkpoint verificado,
-sen reinstalar Debian. Tamén podes aproveitar imaxes xa descargadas nunha Debian do profesor:
+sen reinstalar Debian. Tamén podes aproveitar imaxes xa descargadas nunha Debian do profesor, coas
+etiquetas de `compose.yaml` (`docker compose config --images` amósaas):
 
 ```powershell
-wsl -d Debian --exec docker image save --output /mnt/c/DAW-images.tar ghcr.io/miguelfm/daw-php:8.6 mariadb:lts phpmyadmin:latest
+wsl -d Debian --exec docker image save --output /mnt/c/DAW-images.tar ghcr.io/miguelfm/daw-php:8.6 mariadb:12.3 phpmyadmin:5.2.3
 .\windows\classroom\build-package.ps1 -OutputDirectory C:\DAW-Paquete-2026 -Resume -DockerImagesArchive C:\DAW-images.tar
 ```
 
@@ -267,9 +269,10 @@ con todo o seu contido e importa a nova. Como coa instalación anterior, copia a
 
 ### Actualizar os ficheiros dos proxectos xa importados
 
-`UpdateProject` copia `windows/classroom/overlay` na contorna (`/home/ad/.daw`) da
-distribución do alumno conectado, e a configuración de VS Code e os datos novos no seu home, sen volver copiar o modelo de 1,4 GB. O contido actual e as
-regras da copia están no [README dos ficheiros do proxecto](../windows/classroom/README.md).
+`UpdateProject` copia na contorna (`/home/ad/.daw`) da distribución do alumno conectado
+`windows/classroom/overlay` e os ficheiros do repositorio que usa a aula (`compose.yaml` e todo o que
+monta, `scripts/` e as guías), e no seu home, a configuración de VS Code e os datos novos. Non volve
+copiar o modelo de 1,4 GB. O contido actual e as regras da copia están no [README dos ficheiros do proxecto](../windows/classroom/README.md).
 
 ```powershell
 # Primeiro nun posto; despois no resto, de 5 en 5
@@ -652,7 +655,7 @@ portos quedan limitados ao equipo local.
 - **Desde a terminal de Linux:** `daw-wsl-shell` abre o home (`~`, con `html`, `data` e `angular`) co usuario `ad`.
 
 Os lanzadores Windows arrancan WSL se está parado, agardan por Docker e manteñen unha sesión oculta
-mentres existan contedores do proxecto en marcha. `daw-stop` deixa rematar esa sesión en ata 20 segundos.
+mentres existan contedores do proxecto en marcha. Esa sesión remata arredor dun minuto despois de `daw-stop`.
 Dentro da distribución tamén hai comandos de terminal; conserva aberta esa terminal mentres traballas.
 O uso diario non necesita UAC, `sudo`, contrasinal Linux nin administrador de Windows. O grupo Docker dá
 control administrativo **dentro desta distribución**, como explica a documentación de Docker.
@@ -674,6 +677,9 @@ Ao rematar a xornada, o profesorado pode apagar todos os equipos da aula de form
 .\windows\classroom\power-off.ps1 -Classroom 34
 ```
 
+`-Classroom` é obrigatorio nos dous: o apagado é inmediato e pecha os programas abertos. Para apagar só
+algúns postos, engade `-Number`.
+
 ### Arquitectura de apagado en dúas fases (tolerante a fallos)
 
 1. **Protección do posto docente:** O equipo `100` (`A34EQ100`) está estritamente excluído dos parámetros por deseño.
@@ -689,7 +695,7 @@ Ao rematar a xornada, o profesorado pode apagar todos os equipos da aula de form
 > [!NOTE]
 > Non se emprega a orde `Stop-Computer` de PowerShell porque depende do porto DCOM/RPC 135, que o cortalumes de Windows 11 bloquea por defecto con erro `0x800706BA`. O esquema híbrido WinRM (5985) + SMB/IP directa garante un 100% de efectividade en calquera escenario.
 
-## 8. Acendido remoto por rede (Wake-on-LAN)
+## 7. Acendido remoto por rede (Wake-on-LAN)
 
 Para acender os equipos dos alumnos ao inicio da xornada sen desprazarse posto por posto, emprégase a tecnoloxía **Wake-on-LAN (WoL)** mediante a difusión de *Magic Packets* (portos UDP 7 e 9) aos enderezos MAC rexistrados da aula:
 
@@ -702,7 +708,6 @@ Para acender os equipos dos alumnos ao inicio da xornada sen desprazarse posto p
 ```
 
 Tamén pode empregarse a interface gráfica de **Veyon Master** seleccionando os equipos e premendo no botón **«Encender»**, grazas ao saneamento e rexistro previo das MACs en `BuiltinDirectory/NetworkObjects` (rexistradas no ficheiro de apoio `windows/classroom/a31-macs.csv`).
-
 
 ## Fontes e comprobacións
 

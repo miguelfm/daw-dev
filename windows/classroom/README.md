@@ -15,7 +15,7 @@ O procedemento completo está na [guía de despregamento](../../docs/aula-window
 | `install-package.ps1` | Instala o paquete no propio equipo, como administrador e sen WinRM (por exemplo, no do profesor) |
 | `manage.ps1` | Accións nos postos por WinRM; `-ThrottleLimit` atende varios á vez |
 | `check-remote.ps1`, `enable-winrm.ps1` | Diagnóstico e activación de WinRM, desde `manage.ps1` |
-| `power-on.ps1`, `power-off.ps1` | Acendido por Wake-on-LAN (`a31-macs.csv`) e apagado da aula |
+| `power-on.ps1`, `power-off.ps1` | Acendido por Wake-on-LAN (`a31-macs.csv`) e apagado da aula, que hai que indicar con `-Classroom` |
 | `daw-classroom.psm1` | Funcións comúns. Vai no paquete, como os seguintes |
 | `activate.ps1` | «Activar DAW Dev» do menú Inicio e de `C:\DAW-Dev\Activar DAW Dev.cmd`: `install-user.ps1` e despois `update-project.ps1` |
 | `install-user.ps1` | Instala DAW Dev na conta que o executa, sen elevación |
@@ -37,7 +37,7 @@ Están ao comezo de `daw-classroom.psm1` e os scripts Bash recíbenos do módulo
 | Traballo do alumnado | `/home/ad/html` (código web, `Get-DawLinuxWebPath`), `/home/ad/data` e `/home/ad/angular`; en Windows, `\\wsl.localhost\linux\home\ad\html` |
 | Rutas anteriores (`Get-DawPreviousLinuxProjectPaths`) | `/home/ad/daw` e `/home/ad/workspace`, con `www/`, `data/` e `angular/` dentro: a activación e `UpdateProject` móveno á disposición actual e deixan as rutas anteriores como ligazóns |
 
-Ao cambiar un destes valores, as contas instaladas teñen que reinstalarse.
+Ao cambiar un destes valores, agás os nomes e a rede dos postos, as contas instaladas teñen que reinstalarse.
 
 ## Instalación limpa
 
@@ -65,8 +65,8 @@ restaurala, queda en `web-restore.txt` e restáurase na seguinte.
 
 `overlay/` contén o que `manage.ps1 -Action UpdateProject` copia en cada conta, coa mesma ruta
 relativa: `html/`, `data/` e `angular/` van ao home (`~/html`…), e o resto á contorna, `~/.daw`.
-A copia leva tamén ficheiros do repositorio sen cambios, como `compose.yaml`, `docker/angular/`,
-os comandos de terminal e as guías do alumnado, e `.vscode/settings.json` do repositorio como
+A copia leva tamén ficheiros do repositorio sen cambios, como `compose.yaml` e todo o que monta,
+`docker/angular/`, os comandos de terminal e as guías do alumnado, e `.vscode/settings.json` do repositorio como
 `html/.vscode/settings.json` (`$sharedPaths` en `New-DawProjectStage`).
 Véxase [actualizar os ficheiros dos proxectos xa importados](../../docs/aula-windows11.md#actualizar-os-ficheiros-dos-proxectos-xa-importados).
 

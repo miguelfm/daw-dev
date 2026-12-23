@@ -98,4 +98,5 @@ Outro día: `daw-start-frontend`, conecta VS Code a `dwcc-angular`, abre
   en marcha no terminal do contedor, con `--host 0.0.0.0`.
 - **O porto 2222 ou o 4200 xa está ocupado.** Se tamén usas outro contedor
   DWCC-Angular (por exemplo en Docker Desktop), párao antes ou cambia
-  `ANGULAR_SSH_PORT` / `ANGULAR_APP_PORT` no `.env`.
+  `ANGULAR_SSH_PORT` ou `ANGULAR_PORT` no `.env` de DAW Dev (por exemplo,
+  `ANGULAR_PORT=127.0.0.1:4201`) e executa de novo `daw-start-frontend`.

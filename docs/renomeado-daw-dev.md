@@ -3,8 +3,8 @@
 > Desde o 27-11-2026 os contedores chámanse polo seu papel: `backend-c`, `db-c`, `db-admin-c`…
 > (véxase o [README](../README.md#consola-do-backend)). `daw-start` retira os `daw-*` anteriores.
 
-O proxecto e o repositorio pasan a usar o nome `daw-dev`. Os contedores e os comandos usan
-o prefixo `daw-`, por exemplo `daw-web`, `daw-start` e `daw-stop`.
+O proxecto e o repositorio pasan a usar o nome `daw-dev`. Os comandos usan o prefixo `daw-`, por
+exemplo `daw-start` e `daw-stop`.
 O código de `www/` e os datos de MariaDB consérvanse. A base de datos e o usuario de exemplo
 seguen chamándose `dwcs`; non é necesario renomealos para migrar a contorna.
 
@@ -48,11 +48,9 @@ DB_VOLUME_EXTERNAL=true
 ```
 
 A montaxe reutiliza ese volume. Ao ser externo, Compose non o crea se falta nin o elimina con `down -v`.
-Se tiñas `DWCS_IMAGE` no `.env`, cambia o nome da variable a `DAW_DEV_IMAGE`; a imaxe publicada
-segue dispoñible na ruta pública `ghcr.io/miguelfm/dwcs-php`, usada por defecto para
-permitir descargas sen login. O CI publica tamén en `ghcr.io/miguelfm/daw-dev`; este paquete novo
-debe facerse público antes de usalo para instalacións sen autenticación. Se `WWW_DIR` era unha ruta absoluta dentro do cartafol
-antigo, actualízaa tamén. As rutas relativas como `./www` seguen funcionando.
+Se tiñas `DWCS_IMAGE` ou `DAW_DEV_IMAGE` no `.env`, retíraa: xa non se usa. A imaxe por defecto,
+`ghcr.io/miguelfm/daw-php`, é pública e descárgase sen login; para usar outra, pon o seu nome sen a
+etiqueta en `DAW_PHP_IMAGE`. Se `WWW_DIR` era unha ruta absoluta dentro do cartafol antigo, actualízaa tamén. As rutas relativas como `./www` seguen funcionando.
 
 Actualiza as definicións dos atallos da túa shell segundo o [README](../README.md#atallos-daw-para-a-terminal).
 Agora chámanse `daw-start`, `daw-start-all`, `daw-start-db`, `daw-stop`,
@@ -65,7 +63,7 @@ daw-start-all
 ./scripts/check.sh
 ```
 
-Os novos contedores chámanse `daw-web`, `daw-db` e `daw-phpmyadmin`.
+Os novos contedores chámanse `backend-c`, `db-c` e `db-admin-c`.
 As instalacións novas usan por defecto o volume `daw-dev_db_data`; as migradas poden conservar
 o nome antigo mediante as variables anteriores.
 

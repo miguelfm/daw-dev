@@ -87,7 +87,7 @@ sen descargar nada, e a CI segue publicando o nome anterior. Se traballas cos ca
 ou tes un UID/GID personalizado, constrúe a imaxe con `docker compose build backend`.
 Ao recrear `backend`, consérvanse `www/` e o volume de MariaDB. Se gardaches traballo
 dentro do contedor fóra de `www/` ou de `~/daw`, cópiao ao proxecto antes de recrealo. Para os equipos da aula, segue o
-[procedemento de actualización e carga sen Internet](docs/aula-windows11.md#actualizar-a-php-86-nos-equipos-da-aula).
+[procedemento de actualización e carga sen Internet](docs/actualizacion-aula.md#receita-2-actualizar-a-imaxe-daw-php86-sen-reconstruír-o-modelo).
 
 ## Comandos do día a día
 
@@ -236,8 +236,8 @@ terminal para cargar os nomes actualizados.
 | `daw-start-db` | Arranca a base de datos e o backend. |
 | `daw-start-frontend` | Arranca Angular e prepara a conexión `dwcc-angular` para VS Code. |
 | `daw-start-doc` | Arranca a documentación sen conexión do proxecto [daw-doc](https://github.com/miguelfm/daw-doc): manual de PHP en <http://localhost:8080/>, a referencia de HTML, HTTP e CSS de MDN en <http://localhost:5042/> e Laravel en <http://localhost:8088/>. |
-| `daw-stop` | Para os contedores da contorna con `stop`, conservando os contedores e os datos. |
-| `daw-stop-all` | Para todos os contedores: desenvolvemento, documentación sen conexión e Angular. |
+| `daw-stop` | Para todos os contedores da contorna, tamén Angular e a documentación, e conserva os contedores e os datos. |
+| `daw-stop-all` | Fai o mesmo ca `daw-stop`. |
 | `daw-stop-doc` | Para só os servizos da documentación sen conexión (`daw-doc`). |
 | `daw-status` | Mostra unha táboa compacta co nome, estado e portos dos contedores existentes da contorna, incluídos os parados. |
 | `daw-logs` | Mostra as últimas 100 liñas de logs por servizo e segue as novas; `Ctrl+C` sae da consulta. |
@@ -362,7 +362,8 @@ contorna onde se executan os comandos.
 Ten en conta que estas definicións manuais chaman directamente a `docker compose` sen pasar por
 `scripts/daw.sh`: polo tanto, non inclúen a migración automática dun ficheiro `.env` anterior
 ao 24-11-2026 (se tes un `.env` antigo co contrasinal por defecto anterior, actualízao a man ou usa
-os lanzadores do instalador).
+os lanzadores do instalador). Tampouco len o `compose.override.yaml` que crea `install-linux.sh`: con esa
+instalación, usa os lanzadores.
 
 O instalador da [guía de Windows](docs/windows11-contedores.md) crea lanzadores cos mesmos
 nomes `daw-*` para PowerShell e CMD. Escolle os lanzadores ou as funcións de PowerShell segundo
@@ -399,7 +400,8 @@ na distribución `linux` da aula, a conta `ad` está bloqueada e non ten `sudo`.
 
 - **Dende o teu equipo** (DBeaver, HeidiSQL, extensión de VS Code…): `localhost`, porto `3306`.
   MySQL Workbench conecta, pero con MariaDB dá avisos e algunhas funcións fallan.
-- **Scripts iniciais:** os `.sql` de `docker/mariadb/init/` execútanse por orde alfabética **só a primeira vez** que se crea a BD.
+- **Scripts iniciais:** os `.sql` de `docker/mariadb/init/` execútanse por orde alfabética **só a primeira vez** que se crea a BD,
+  xa dentro da base de datos de `DB_NAME`: non precisan `USE`.
   Para volver executalos cun volume xestionado por Compose: `docker compose down -v && docker compose up -d`.
   Empeza sempre os teus `.sql` con `SET NAMES utf8mb4;`, porque se non os acentos gárdanse mal.
 - Os datos persisten no volume `daw-dev_db_data` aínda que pares ou borres os contedores (sen `-v`).
@@ -478,11 +480,9 @@ contedor fóra das montaxes.
   - O ficheiro `.vscode/settings.json` está preparado para ambos os sistemas: a opción de WSL ignórase en Linux automaticamente, e disponse do perfil de terminal `"Contedor DAW Dev"` se se usa VS Code no anfitrión sen Dev Containers.
 - **En Windows 11 con WSL2 (sen Docker Desktop):**
   - O proxecto vén preconfigurado en `.vscode/settings.json` para delegar as accións de Dev Containers na distribución Debian de WSL (`executeInWSL: true`).
-  - No despregamento de aula, as extensións de VS Code (`ms-vscode-remote.remote-containers` e `ms-vscode-remote.remote-wsl`) instálanse automaticamente e disponse da orde `daw-code` para abrir o proxecto directamente e facer clic en *«Reopen in Container»*.
+  - No despregamento de aula, as extensións de VS Code (`ms-vscode-remote.remote-containers` e `ms-vscode-remote.remote-wsl`) instálanse automaticamente e a orde `daw-code` abre o código web directamente no Dev Container.
   - Se se traballa con VS Code directamente en Windows sen Dev Containers, o perfil predeterminado de terminal de Windows abre tamén a shell do contedor `backend-c`.
   - Consulta a [guía de integración con VS Code en Windows 11](docs/windows11-contedores.md#integración-con-vs-code-en-windows-11) e a [guía de aula Windows 11](docs/aula-windows11.md).
-
-
 
 ## Problemas habituais
 
@@ -494,7 +494,7 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
 
 | Síntoma | Solución |
 |---------|----------|
-| `port is already allocated` / `address already in use` | Outro programa usa ese porto (XAMPP, MySQL/MariaDB local, outro proxecto…). Párao ou cambia `WEB_PORT`, `DB_PORT` ou `PMA_PORT` no `.env`. |
+| `port is already allocated` / `address already in use` | Outro programa usa ese porto (XAMPP, MySQL/MariaDB local, outro proxecto…). Párao ou cambia `WEB_PORT`, `DB_PORT` ou `PMA_PORT` no `.env`, conservando `127.0.0.1:` (por exemplo, `WEB_PORT=127.0.0.1:8090`). |
 | `SQLSTATE[HY000] [2002] No such file or directory` ou `Connection refused` | Dende PHP usa `host=db`, non `localhost` nin `127.0.0.1`. |
 | Os puntos de interrupción non paran | Comproba que VS Code está escoitando (barra inferior laranxa) e que abriches a **raíz** do proxecto (o `pathMappings` apunta a `www/`). En Linux, revisa que o cortalumes permita o porto 9003 dende as redes de Docker. Para diagnosticar, pon `xdebug.log=/tmp/xdebug.log` e `xdebug.log_level=7` no `99-xdebug.ini`, reconstrúe e mira o log. |
 | Os acentos saen mal (`Ã¡`) | Engade `charset=utf8mb4` no DSN de PDO e `SET NAMES utf8mb4;` nos `.sql`. Se os datos xa se gardaron mal, hai que volver cargalos. |
@@ -507,21 +507,25 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
 ```
 .
 ├── compose.yaml              # servizos: backend, db, db-admin, frontend e doc-*
-├── Dockerfile                # imaxe daw-dev (Apache)
+├── Dockerfile                # imaxe daw-php (Apache e PHP)
 ├── .env.example              # variables configurables (portos, versións, credenciais, Xdebug)
 ├── docker/
-│   ├── apache/daw-dev.conf      # ServerName, AllowOverride All (.htaccess)
+│   ├── angular/              # imaxe daw-angular (Node.js, Angular CLI e SSH)
+│   ├── apache/daw-dev.conf   # ServerName, AllowOverride All (.htaccess)
 │   ├── php/conf.d/
-│   │   ├── 90-daw-dev.ini       # zona horaria, erros visibles, límites de subida, OPcache
+│   │   ├── 90-daw-dev.ini    # zona horaria, erros visibles, límites de subida, OPcache
 │   │   └── 99-xdebug.ini     # configuración de Xdebug
 │   └── mariadb/
-│       ├── client/daw-dev.cnf   # os comandos `mysql`/`mariadb` conectan a `db` por defecto
+│       ├── client/daw-dev.cnf  # os comandos `mysql`/`mariadb` conectan a `db` por defecto
+│       ├── healthcheck.sh    # comproba MariaDB e actualiza as contas de volumes anteriores
 │       └── init/             # scripts .sql iniciais
 ├── www/                      # ← O TEU CÓDIGO (DocumentRoot; carpetas locais como dwcs/ ignoradas en git)
-├── scripts/                  # comandos daw-*, helpers Python (daw_helpers.py), check.sh, install-linux.sh e scripts de WSL
-├── docs/                     # guías de Windows 11 + WSL2 (administración e alumnado)
+├── angular/                  # proxectos de Angular (ignorados en git)
+├── scripts/                  # comandos daw-* (daw.sh, daw_helpers.py), daw-laravel-new, instaladores e check.sh
+├── docs/                     # guías de uso, de Windows e WSL2, da aula e de arquitectura
 ├── windows/                  # comandos daw-* de Windows e instalación de WSL2
 │   └── classroom/            # despregamento na aula (paquete, WinRM, ficheiros do proxecto)
+├── wsl/                      # só para os lanzadores de Windows anteriores ao 26-11-2026
 ├── tests/                    # probas dos scripts (./tests/run.sh)
 ├── .github/workflows/        # ci.yml: imaxes e a súa publicación en ghcr.io; classroom.yml e macos.yml: probas dos scripts
 ├── .vscode/                  # launch.json (Xdebug) e extensións recomendadas
@@ -544,8 +548,8 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
 - **En Compose base, Apache executa PHP como `ad`**, co UID indicado ao construír a imaxe. Na aula, o override executa Apache como `www-data`, igual ca na MV.
 - **OPcache** está activo con `revalidate_freq=0` para que os cambios se vexan ao momento.
 - **Imaxes publicadas e CI:** GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) executa `scripts/check.sh`
-  en cada cambio e en cada pull request. Se as probas pasan en `main`, publica
-  `ghcr.io/miguelfm/daw-php:8.6` e `ghcr.io/miguelfm/daw-angular:22` en multiarquitectura (`linux/amd64` e `linux/arm64` para Apple Silicon), públicas e sen login. Para os
+  en cada cambio e en cada pull request. En `main` publica as imaxes que pasan as súas probas,
+  `ghcr.io/miguelfm/daw-php:8.6` e `ghcr.io/miguelfm/daw-angular:22`, en multiarquitectura (`linux/amd64` e `linux/arm64` para Apple Silicon), públicas e sen login. Para os
   paquetes e proxectos anteriores publica tamén os nomes de antes (`dwcs-php:8.6-ad`, `daw-dev:8.6-ad` e
   `dwcc-angular:22`). Nun fork, os paquetes novos de GHCR poden nacer privados: comproba a súa
   visibilidade. Tamén as reconstrúe cada luns, sen caché, para incorporar as actualizacións
@@ -557,6 +561,8 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
   [docs/wsl2-alumnado.md](docs/wsl2-alumnado.md).
 - **Credenciais e portos:** as credenciais son de exemplo e públicas, así que os portos só atenden no propio equipo (`127.0.0.1`).
   Para abrir un á rede, por exemplo para probar desde un móbil, pon a interface no `.env`: `WEB_PORT=0.0.0.0:80`.
+  Un `.env` copiado do `.env.example` antes do 23-12-2026 ten só o número (`WEB_PORT=80`), que os abre a toda a rede:
+  pon `127.0.0.1:` diante en `WEB_PORT`, `PMA_PORT` e `DB_PORT`.
 - **Mantemento:** a [guía de arquitectura](docs/arquitectura.md) explica as pezas do proxecto, onde se define cada
   cousa, como se engade unha orde e como se executan as probas (`./tests/run.sh`).
 
@@ -567,4 +573,4 @@ paquete e o modelo, conservan o modo baixo demanda, verifican o IDE e esperan o 
 alumno. Desde o 26/11/2026 a instalación DAW Dev (distribución `linux`; desde o 27/11/2026, a contorna en
 `~/.daw` e o código web en `~/html`) substitúe sen migración a anterior: os paquetes antigos non se reutilizan. Véxase o [README dos scripts de aula](windows/classroom/README.md).
 
-Ver [solucións, actualización de paquetes e recuperación](docs/aula-correccions-20261113.md), [guía de actualización segura da aula](docs/actualizacion-aula.md), [despregamento na aula 34 do 18/11/2026](docs/aula-despregamento-20261118.md), [despregamento na aula 31 do 19/11/2026](docs/aula-despregamento-20261119-aula31.md), [guía da aula](docs/aula-windows11.md), [guía de DAW Dev](docs/guia-daw-dev.md), [Laravel para DWCS](docs/guia-laravel-alumnado.md), [Angular para DWCC](docs/guia-angular-alumnado.md) e as probas `tests/classroom.ps1`, `tests/overlay.py`, `tests/webroot.py`, `tests/codeserver.py`, `tests/projectmove.py`, `tests/devcontainer.py` e `tests/linux.py`.
+Ver [solucións, actualización de paquetes e recuperación](docs/aula-correccions-20261113.md), [guía de actualización segura da aula](docs/actualizacion-aula.md), [despregamento na aula 34 do 18/11/2026](docs/aula-despregamento-20261118.md), [despregamento na aula 31 do 19/11/2026](docs/aula-despregamento-20261119-aula31.md), [guía da aula](docs/aula-windows11.md), [guía de DAW Dev](docs/guia-daw-dev.md), [Laravel para DWCS](docs/guia-laravel-alumnado.md), [Angular para DWCC](docs/guia-angular-alumnado.md) e [como executar as probas](docs/arquitectura.md#probas).
