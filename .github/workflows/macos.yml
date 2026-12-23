@@ -1,0 +1,27 @@
+name: macOS
+# Nun fluxo propio, fóra de classroom.yml: ás veces GitHub non ten máquinas macOS libres e cancela o
+# traballo sen executalo. Así, iso non marca como fallidas as probas de Linux e Windows.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+# Só interesa o último commit: un traballo anterior aínda na cola deixa o sitio.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # The host scripts must work with the Bash 3.2 and the BSD tools of macOS.
+  macos-apple-silicon:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Syntax with the Bash of macOS
+        run: |
+          /bin/bash --version | head -n 1
+          for script in scripts/*.sh tests/*.sh; do /bin/bash -n "$script"; done
+      - name: macOS (Apple Silicon) script tests
+        run: /bin/bash tests/run.sh linux

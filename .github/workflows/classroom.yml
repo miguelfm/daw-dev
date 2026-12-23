@@ -52,15 +52,3 @@ jobs:
           "$DEVCONTAINER_BIN" --version
           docker compose version
           ./tests/run.sh devcontainer
-  # The host scripts must work with the Bash 3.2 and the BSD tools of macOS.
-  macos-apple-silicon:
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - name: Syntax with the Bash of macOS
-        run: |
-          /bin/bash --version | head -n 1
-          for script in scripts/*.sh tests/*.sh; do /bin/bash -n "$script"; done
-      - name: macOS (Apple Silicon) script tests
-        run: /bin/bash tests/run.sh linux

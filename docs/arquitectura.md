@@ -71,6 +71,9 @@ As probas detectan unha orde que falte nun dos sistemas, na axuda de Linux ou na
 Fan falta `python3`, `git` e PowerShell 7 (`pwsh`, ou a súa ruta en `PWSH_BIN`). Sen `pwsh`, as suites que o
 precisan sáltanse e dío ao final. Un ficheiro novo en `tests/*.py` xa conta como suite.
 
-En GitHub Actions, `classroom.yml` executa o mesmo en Linux, macOS e as dúas versións de PowerShell de
-Windows, e `ci.yml` constrúe e proba as imaxes e publícaas desde `main`. Cada luns reconstrúeas sen caché: coa
-caché, sen unha imaxe base nova, as actualizacións de seguridade non entraban.
+En GitHub Actions, `classroom.yml` executa o mesmo en Linux e nas dúas versións de PowerShell de Windows, e
+`macos.yml`, os scripts do anfitrión nun Mac. Vai á parte porque GitHub ás veces non ten máquinas macOS libres:
+se aparece cancelado e sen pasos, non é un fallo, e repítese con `gh run rerun`.
+
+`ci.yml` constrúe e proba as imaxes e publícaas desde `main`. Cada luns reconstrúeas sen caché: coa caché, sen
+unha imaxe base nova, as actualizacións de seguridade non entraban.

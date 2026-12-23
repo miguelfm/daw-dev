@@ -523,7 +523,7 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
 ├── windows/                  # comandos daw-* de Windows e instalación de WSL2
 │   └── classroom/            # despregamento na aula (paquete, WinRM, ficheiros do proxecto)
 ├── tests/                    # probas dos scripts (./tests/run.sh)
-├── .github/workflows/        # ci.yml: imaxes e a súa publicación en ghcr.io; classroom.yml: probas dos scripts
+├── .github/workflows/        # ci.yml: imaxes e a súa publicación en ghcr.io; classroom.yml e macos.yml: probas dos scripts
 ├── .vscode/                  # launch.json (Xdebug) e extensións recomendadas
 └── .devcontainer/            # configuración opcional de Dev Container
 ```
