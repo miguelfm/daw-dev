@@ -1,10 +1,9 @@
 -- Executado só na primeira creación do volume de datos.
--- A BD `dwcs` e o usuario `ad` xa os crea a imaxe de MariaDB (variables do .env).
+-- A BD (`dwcs` por defecto) e o usuario `ad` xa os crea a imaxe de MariaDB coas variables do
+-- .env, e este ficheiro execútase xa dentro desa BD: sen USE, vale con calquera DB_NAME.
 -- Sen isto o cliente de inicialización le o ficheiro como latin1 e os acentos
 -- gárdanse mal (Ã­...). Inclúeo sempre nos teus scripts .sql.
 SET NAMES utf8mb4;
-
-USE dwcs;
 
 CREATE TABLE IF NOT EXISTS alumnado (
     id      INT AUTO_INCREMENT PRIMARY KEY,
