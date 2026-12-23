@@ -5,7 +5,7 @@ ARG PHP_VERSION=8.6
 
 # Imaxes das que só se copian ferramentas. Van en liñas FROM, e non en COPY --from=imaxe:versión,
 # porque Dependabot só vixía as liñas FROM.
-FROM node:26.13.1-bookworm AS node
+FROM node:26.15.1-bookworm AS node
 FROM ghcr.io/mlocati/install-php-extensions:0.14.1 AS instalador
 
 FROM php:${PHP_VERSION}-apache
