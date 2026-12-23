@@ -32,7 +32,8 @@ Garda o informe en CSV en Get-DawToolsDirectory e indica como repetir os postos 
 param(
     [ValidateRange(1,254)][int]$Classroom = 34,
     [ValidateRange(1,35)][int[]]$Number = (1..35),
-    [string]$Domain = 'iesrodolfoucha.es',
+    # Por defecto, o de Get-DawDomain.
+    [string]$Domain,
     [Parameter(Mandatory)][string]$PackageDirectory,
     [ValidateRange(1,10)][int]$ThrottleLimit = 5,
     [ValidateRange(60,7200)][int]$TimeoutSeconds = 1800,
@@ -51,6 +52,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'daw-classroom.psm1') -Force
+if (-not $Domain) { $Domain = Get-DawDomain }
 if ($SkipCopy -and -not $Verify) { throw 'SkipCopy só ten sentido con Verify.' }
 if ($RestartComputers -and -not $PrepareWindows) { throw 'RestartComputers só se usa con PrepareWindows.' }
 if ($PrepareWindows -and $SkipCopy) { throw 'PrepareWindows non se usa con SkipCopy.' }
@@ -83,7 +85,7 @@ function Add-DawAngularImage([string]$Name) {
         Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
-function Get-DawComputerName([int]$N) { 'A{0}EQ{1:D2}.{2}' -f $Classroom, $N, $Domain }
+function Get-DawComputerName([int]$N) { (Get-DawComputer $Classroom $N $Domain).Name }
 function Invoke-DawOnComputers([int[]]$Numbers, [string]$Function, [string]$What) {
     # Unha función do módulo en varios postos á vez, por WinRM. O módulo cárgase desde un ficheiro
     # temporal, como en UpdateProject: con New-Module, a aula 34 rexeitou o bloque (18-11-2026).

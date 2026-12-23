@@ -10,7 +10,8 @@ InstallUser: tarefa sen elevación na sesión activa (Reinstall substitúe e bor
 unha distribución doutro paquete). UpdateProject: copia windows\classroom\overlay no
 proxecto da conta conectada, sen tocar www (Restart recrea o contedor web se está en
 marcha). Verify: comproba a contorna na conta conectada (web, MariaDB, documentación e VS Code
-Server). Status: consulta logs por perfil. PowerOff: apaga a aula. Non almacena contrasinais.
+Server). Status: consulta logs por perfil. PowerOff: apaga a aula, que hai que indicar con
+Classroom. Non almacena contrasinais.
 deploy.ps1 encadea estas accións para toda a aula.
 ThrottleLimit atende ata ese número de postos á vez en InstallWSL, CopyPackage, InstallUser,
 Verify e UpdateProject; por defecto, un tras outro.
@@ -30,7 +31,8 @@ param(
     [string]$Action,
     [ValidateRange(1,254)][int]$Classroom = 34,
     [ValidateRange(1,35)][int[]]$Number = (1..35),
-    [string]$Domain = 'iesrodolfoucha.es',
+    # Por defecto, o de Get-DawDomain.
+    [string]$Domain,
     [string]$PackageDirectory,
     [string]$WslMsi,
     [switch]$AutoStart,
@@ -45,6 +47,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
 Import-Module (Join-Path $PSScriptRoot 'daw-classroom.psm1') -Force
+if (-not $Domain) { $Domain = Get-DawDomain }
 if ($ThrottleLimit -gt 1 -and $Action -notin @('InstallWSL','CopyPackage','InstallUser','Verify','UpdateProject')) {
     throw 'ThrottleLimit só se usa con InstallWSL, CopyPackage, InstallUser, Verify e UpdateProject.'
 }
@@ -56,6 +59,8 @@ if ($Action -eq 'Check') {
     return
 }
 if ($Action -eq 'PowerOff') {
+    # Apaga no momento e pecha os programas abertos: a aula por defecto non pode ser un esquecemento.
+    if (-not $PSBoundParameters.ContainsKey('Classroom')) { throw 'PowerOff apaga a aula enteira: indica -Classroom.' }
     & (Join-Path $PSScriptRoot 'power-off.ps1') -Classroom $Classroom -Number $Number -Domain $Domain
     return
 }
@@ -101,16 +106,18 @@ $numbers = @($Number | Sort-Object -Unique)
 if ($ThrottleLimit -gt 1 -and $numbers.Count -gt 1) {
     # Cada posto nunha execución propia deste script, con ThrottleLimit execucións á vez.
     $worker = {
-        param($n,$script,$action,$classroom,$domain,$package,$msi,$auto,$restart,$seconds,$reinstall,$skipCode)
+        param($n,$script,$action,$classroom,$domain,$package,$msi,$auto,$restart,$seconds,$reinstall,$skipCode,$names)
         $ErrorActionPreference = 'Stop'
         try {
             $data = @(& $script -Action $action -Classroom $classroom -Number @($n) -Domain $domain -PackageDirectory $package -WslMsi $msi -AutoStart:$auto -Restart:$restart -TimeoutSeconds $seconds -Reinstall:$reinstall -SkipVSCode:$skipCode)
             $records = @($data | Where-Object { $_ -and $_.PSObject.Properties['Success'] -and $_.PSObject.Properties['Computer'] })
             if ($records.Count -ne 1) { throw 'Resposta ausente ou ambigua do xestor.' }
             $records[0]
-        } catch { [pscustomobject]@{ Computer = ('A{0}EQ{1:D2}.{2}' -f $classroom,$n,$domain); Action = $action; Success = $false; Error = $_.Exception.Message; Data = $null } }
+        } catch { [pscustomobject]@{ Computer = $names[$n]; Action = $action; Success = $false; Error = $_.Exception.Message; Data = $null } }
     }
-    $arguments = @($PSCommandPath,$Action,$Classroom,$Domain,$PackageDirectory,$WslMsi,$AutoStart.IsPresent,$Restart.IsPresent,$TimeoutSeconds,$Reinstall.IsPresent,$SkipVSCode.IsPresent)
+    $names = @{}
+    foreach ($n in $numbers) { $names[$n] = (Get-DawComputer $Classroom $n $Domain).Name }
+    $arguments = @($PSCommandPath,$Action,$Classroom,$Domain,$PackageDirectory,$WslMsi,$AutoStart.IsPresent,$Restart.IsPresent,$TimeoutSeconds,$Reinstall.IsPresent,$SkipVSCode.IsPresent,$names)
     $result = @(Invoke-DawBoundedJobs $numbers $ThrottleLimit $worker $arguments)
     if ($result.Count -ne $numbers.Count) { throw 'Faltan resultados dalgúns postos. Non se declara éxito.' }
     return $result
@@ -128,20 +135,23 @@ $packageDir = Get-DawPackageDirectory
 $stageDir = Get-DawProjectDirectory
 $installStateFile = Join-Path (Get-DawStateRelativePath) (Get-DawStateFiles).Install
 foreach ($n in $Number) {
-    $computer = 'A{0}EQ{1:D2}.{2}' -f $Classroom,$n,$Domain
+    $post = Get-DawComputer $Classroom $n $Domain
+    $computer = $post.Name
     $remotePackage = ConvertTo-DawAdminSharePath $computer $packageDir
     $remoteStage = ConvertTo-DawAdminSharePath $computer $stageDir
-    $address = "172.21.$Classroom.$n"
+    $address = $post.Address
     $session = $null
     $details = $null
     try {
         switch ($Action) {
             'EnableWinRM' {
+                # O posto do profesor é o 100 da mesma aula.
+                $teacher = (Get-DawComputer $Classroom 100 $Domain).Address
                 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'enable-winrm.ps1') -Destination "\\$computer\admin$\Temp\daw-enable-winrm.ps1" -Force
                 $previousPreference = $ErrorActionPreference
                 $ErrorActionPreference = 'Continue'
                 try {
-                    & $PsExecPath "\\$computer" -accepteula -nobanner -n 10 -r DAWAulaBootstrap -s powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\daw-enable-winrm.ps1 -TeacherIP "172.21.$Classroom.100" 2>&1 | ForEach-Object { "$_" }
+                    & $PsExecPath "\\$computer" -accepteula -nobanner -n 10 -r DAWAulaBootstrap -s powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\daw-enable-winrm.ps1 -TeacherIP $teacher 2>&1 | ForEach-Object { "$_" }
                     $bootstrapExit = $LASTEXITCODE
                 } finally { $ErrorActionPreference = $previousPreference }
                 if ($bootstrapExit -ne 0) { throw "PsExec rematou con $bootstrapExit." }

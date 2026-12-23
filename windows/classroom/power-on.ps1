@@ -21,6 +21,8 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+Import-Module (Join-Path $scriptDir 'daw-classroom.psm1') -Force
+$difusion = [System.Net.IPAddress]::Parse((Get-DawBroadcastAddress $Classroom))
 
 # Cargar táboa de MACs da aula
 $csvPath = Join-Path $scriptDir ("a{0}-macs.csv" -f $Classroom)
@@ -48,7 +50,7 @@ foreach ($num in $Number) {
     }
 
     $macStr = $macMap[$num]
-    $ip = "172.21.$Classroom.$num"
+    $ip = (Get-DawComputer $Classroom $num).Address
     Write-Host "Enviando Magic Packet ao Equipo $('{0:D2}' -f $num) ($ip, MAC: $macStr)..." -ForegroundColor Yellow
 
     # 1. Enviar mediante Veyon CLI se está dispoñible
@@ -63,8 +65,8 @@ foreach ($num in $Number) {
         $packet = [byte[]](@(0xFF) * 6 + ($macBytes * 16))
 
         $endpoints = @(
-            [System.Net.IPEndPoint]::new([System.Net.IPAddress]::Parse("172.21.$Classroom.255"), 9),
-            [System.Net.IPEndPoint]::new([System.Net.IPAddress]::Parse("172.21.$Classroom.255"), 7),
+            [System.Net.IPEndPoint]::new($difusion, 9),
+            [System.Net.IPEndPoint]::new($difusion, 7),
             [System.Net.IPEndPoint]::new([System.Net.IPAddress]::Broadcast, 9)
         )
 
@@ -95,7 +97,7 @@ if ($Monitor -and $enviados -gt 0) {
         Start-Sleep -Seconds 3
         $comprobados = @($pendentes)
         foreach ($n in $comprobados) {
-            $ip = "172.21.$Classroom.$n"
+            $ip = (Get-DawComputer $Classroom $n).Address
             if (Test-Connection -ComputerName $ip -Count 1 -Quiet) {
                 Write-Host "[+$([int]$sw.Elapsed.TotalSeconds)s] Equipo $('{0:D2}' -f $n) ($ip) -> ONLINE" -ForegroundColor Green
                 $acesos.Add($n)

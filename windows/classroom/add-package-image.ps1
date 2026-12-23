@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
 Engade ao paquete da aula unha imaxe Docker gardada con docker save, co seu SHA256.

@@ -15,9 +15,11 @@ Apaga de forma remota e segura os equipos da aula, excluíndo sempre o equipo do
 #>
 [CmdletBinding()]
 param(
-    [ValidateRange(1,254)][int]$Classroom = 34,
+    # Sen valor por defecto: apaga no momento e pecha os programas abertos.
+    [Parameter(Mandatory)][ValidateRange(1,254)][int]$Classroom,
     [ValidateRange(1,35)][int[]]$Number = (1..35),
-    [string]$Domain = 'iesrodolfoucha.es',
+    # Por defecto, o de Get-DawDomain.
+    [string]$Domain,
     [int]$WaitSeconds = 0,
     [switch]$Force = $true
 )
@@ -33,12 +35,13 @@ if (-not $Number) {
 
 $forceFlag = if ($Force) { '/f' } else { '' }
 Import-Module (Join-Path $PSScriptRoot 'daw-classroom.psm1') -Force
+if (-not $Domain) { $Domain = Get-DawDomain }
 $psExec = Join-Path (Get-DawToolsDirectory) 'PsExec64.exe'
 
 Write-Host "Iniciando proceso de apagado remoto da Aula $Classroom (equipos $($Number.Count), excluíndo o 100)..." -ForegroundColor Cyan
 
 # 1. Fase WinRM en paralelo (máxima velocidade para equipos con WinRM activo)
-$nomes = $Number | ForEach-Object { 'A{0}EQ{1:D2}.{2}' -f $Classroom, $_, $Domain }
+$nomes = $Number | ForEach-Object { (Get-DawComputer $Classroom $_ $Domain).Name }
 
 Write-Host "Fase 1: Enviando orde por WinRM en paralelo..." -ForegroundColor Yellow
 $winrmErros = @()
@@ -63,8 +66,9 @@ $pendentesNumeros = $pendentesNumeros | Select-Object -Unique
 if ($pendentesNumeros) {
     Write-Host "`nFase 2: Aplicando apagado por IP/SMB/PsExec nos equipos pendentes ($($pendentesNumeros.Count))..." -ForegroundColor Yellow
     foreach ($n in $pendentesNumeros) {
-        $ip = "172.21.$Classroom.$n"
-        $nomeNetBios = 'A{0}EQ{1:D2}' -f $Classroom, $n
+        $posto = Get-DawComputer $Classroom $n $Domain
+        $ip = $posto.Address
+        $nomeNetBios = $posto.NetBios
         
         # Comprobar se está aceso por ping antes de tentar
         if (Test-Connection -ComputerName $ip -Count 1 -Quiet) {
@@ -87,7 +91,7 @@ if ($pendentesNumeros) {
 # 3. Comprobación final
 Write-Host "`nFase 3: Comprobando estado final da aula..." -ForegroundColor Cyan
 Start-Sleep -Seconds 3
-$acesos = $Number | ForEach-Object { "172.21.$Classroom.$_" } | Where-Object { Test-Connection -ComputerName $_ -Count 1 -Quiet }
+$acesos = $Number | ForEach-Object { (Get-DawComputer $Classroom $_ $Domain).Address } | Where-Object { Test-Connection -ComputerName $_ -Count 1 -Quiet }
 
 if ($acesos) {
     Write-Warning "Equipos que aínda responden a ping (poden estar pechando servizos): $($acesos -join ', ')"

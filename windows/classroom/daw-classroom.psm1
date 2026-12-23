@@ -678,6 +678,16 @@ function Invoke-DawUserTask {
         if($registered){Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue;Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue}
     }
 }
+# Nomenclatura e rede do centro. Os scripts de xestión toman de aquí nomes e enderezos: para
+# outro centro, ou se cambia a rede, abonda con cambiar estas tres funcións.
+function Get-DawDomain { 'iesrodolfoucha.es' }
+function Get-DawComputer {
+    # O posto 1 da aula 34: NetBios A34EQ01, Name A34EQ01.<dominio> e Address 172.21.34.1.
+    param([int]$Classroom,[int]$Number,[string]$Domain=(Get-DawDomain))
+    $name='A{0}EQ{1:D2}' -f $Classroom,$Number
+    [pscustomobject]@{Number=$Number;NetBios=$name;Name="$name.$Domain";Address="172.21.$Classroom.$Number"}
+}
+function Get-DawBroadcastAddress { param([int]$Classroom) "172.21.$Classroom.255" }
 function Invoke-DawBoundedJobs {
     param([object[]]$Items,[ValidateRange(1,10)][int]$ThrottleLimit=5,[scriptblock]$Worker,[object[]]$CommonArguments=@())
     $jobs=@();$results=@()
@@ -701,7 +711,6 @@ function Set-DawStartMenuShortcut {
     $link.TargetPath=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $link.Arguments="-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Package 'activate.ps1')`""
     $link.WorkingDirectory=$Package
-    # Texto sen tiles: o módulo non leva BOM e Windows PowerShell 5.1 leríao como ANSI.
     $link.Description='Activa DAW Dev (WSL e Docker) na conta que o abre'
     $link.Save()
     if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw 'Non se confirmou a entrada do menú Inicio.'}
@@ -1169,7 +1178,8 @@ function New-DawProjectStage {
         'docs/guia-angular-alumnado.md','docs/guia-angular-alumnado.pdf',
         'docs/wsl2-alumnado.md','docs/vscode-perfis.md','docs/windows11-contedores.md',
         'scripts/daw.sh','scripts/daw_helpers.py','scripts/check.sh','scripts/keep-alive.sh','scripts/setup-angular.sh','scripts/laravel-new.sh',
-        'compose.yaml','docker/mariadb/healthcheck.sh',
+        # Todo o que monta compose.yaml ten que estar aquí: compróbao tests/classroom.ps1.
+        'compose.yaml','docker/apache/daw-dev.conf','docker/mariadb/healthcheck.sh','docker/mariadb/init/01-exemplo.sql',
         'docker/angular/.dockerignore','docker/angular/Dockerfile','docker/angular/entrypoint.sh'
     )){$sharedPaths[$relative]=$relative}
     $sharedPaths['html/.vscode/settings.json']='.vscode/settings.json'

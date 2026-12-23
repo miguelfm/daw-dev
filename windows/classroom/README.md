@@ -32,6 +32,7 @@ Están ao comezo de `daw-classroom.psm1` e os scripts Bash recíbenos do módulo
 | Paquete no posto (`Get-DawPackageDirectory`) | `C:\ProgramData\DAW-Dev`, cos ficheiros do proxecto en `project\` |
 | Estado de cada conta (`Get-DawStateDirectory`) | `%LOCALAPPDATA%\DAW-Dev`: `install-state.json`, `project-state.json`, rexistros e `install.lock` |
 | Distribución WSL (`Get-DawDistribution`) | `linux`, co marcador `/etc/daw-dev-model` |
+| Nomes e rede dos postos (`Get-DawComputer`, `Get-DawDomain`, `Get-DawBroadcastAddress`) | `A34EQ01.<dominio>` e `172.21.34.1`; o posto do profesor é o 100. Para outro centro só hai que cambiar estas funcións |
 | Contorna (`Get-DawLinuxProjectPath`) | `/home/ad/.daw`: `compose.yaml`, `.env`, `docker/`, `scripts/` |
 | Traballo do alumnado | `/home/ad/html` (código web, `Get-DawLinuxWebPath`), `/home/ad/data` e `/home/ad/angular`; en Windows, `\\wsl.localhost\linux\home\ad\html` |
 | Rutas anteriores (`Get-DawPreviousLinuxProjectPaths`) | `/home/ad/daw` e `/home/ad/workspace`, con `www/`, `data/` e `angular/` dentro: a activación e `UpdateProject` móveno á disposición actual e deixan as rutas anteriores como ligazóns |
