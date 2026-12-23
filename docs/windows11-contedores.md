@@ -379,7 +379,9 @@ distribución parada é compatíbel con este fallo; non proba un problema de Apa
 Os lanzadores actuais resólveno mediante `scripts/keep-alive.sh`, iniciado en segundo
 plano por `windows/daw.ps1` tras un arranque correcto. O script mantén unha sesión
 activa mentres haxa servizos deste proxecto en marcha; un bloqueo con `flock`
-evita duplicala nos arranques sucesivos. Actualiza a copia do proxecto conservando
+evita duplicala nos arranques sucesivos. A sesión remata arredor dun minuto despois
+de `daw-stop`: agarda a tres comprobacións seguidas sen contedores, para non pechar
+WSL por unha lectura fallida. Actualiza a copia do proxecto conservando
 os cambios locais e usa `daw-start`, `daw-start-db` ou `daw-start-all`.
 Se os lanzadores xa apuntan a esa copia, non cómpre reinstalalos.
 

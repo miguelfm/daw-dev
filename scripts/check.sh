@@ -43,6 +43,16 @@ ok()     { printf '\033[32mOK\033[0m     %s\n' "$*"; }
 fallo()  { printf '\033[31mFALLO\033[0m  %s\n' "$*"; FALLOS=$((FALLOS + 1)); }
 aviso()  { printf '\033[33mAVISO\033[0m  %s\n' "$*"; }
 seccion() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+# Últimas liñas dun arranque fallido. Na CI vai antes o rexistro enteiro: as últimas liñas dun
+# build só repiten a orde do Dockerfile, e a causa queda máis arriba.
+amosar_log() {
+    if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+        echo '::group::Rexistro completo'
+        cat "$LOG"
+        echo '::endgroup::'
+    fi
+    tail -n 40 "$LOG"
+}
 # Páxina de estado como táboa de texto: "✔ nome detalle"
 estado() { curl -sk "${1%/}/index.php" | sed -n '/<table>/,/<\/table>/p' | sed 's/<[^>]*>/ /g' | tr -s ' \n' | grep -v '^ *$' | paste - - -; }
 
@@ -81,10 +91,11 @@ if [[ -n $id && -n $(docker inspect -f '{{index .Config.Labels "devcontainer.loc
     BUILD=()
 fi
 inicio=$SECONDS
-if docker compose up -d "${BUILD[@]}" --wait --wait-timeout 300 "${SERVIZOS[@]}" > "$LOG" 2>&1; then
+# ${X[@]+"${X[@]}"}: no Bash 3.2 de macOS, un array baleiro con set -u é unha variable sen definir.
+if docker compose up -d ${BUILD[@]+"${BUILD[@]}"} --wait --wait-timeout 300 ${SERVIZOS[@]+"${SERVIZOS[@]}"} > "$LOG" 2>&1; then
     ok "docker compose up${BUILD[*]:+ ${BUILD[*]}} en $((SECONDS - inicio)) s"
 else
-    fallo "docker compose up: últimas liñas do log:"; tail -20 "$LOG"
+    fallo "docker compose up: últimas liñas do log:"; amosar_log
     exit 1
 fi
 docker compose ps --format '{{.Service}}: {{.Status}}'
@@ -99,7 +110,10 @@ IMAXE=$(docker inspect -f '{{.Config.Image}}' "$CONTEDOR")
 
 seccion "Páxina de estado ($WEB)"
 for _ in $(seq 1 15); do curl -s -o /dev/null "$WEB/" && break; sleep 1; done
-if curl -fsS "$WEB/" | grep -Eq 'href="(\./)?index\.php"'; then
+# A saída vai a variables antes de grep -q: con pipefail, grep pecha a canalización coa primeira
+# coincidencia e a orde que escribe pode dar erro.
+listaxe=$(curl -fsS "$WEB/")
+if grep -Eq 'href="(\./)?index\.php"' <<< "$listaxe"; then
     ok "listaxe de directorios mesmo con index.php"
 else
     fallo "a raíz non mostra a listaxe de ficheiros"
@@ -115,7 +129,8 @@ if docker compose exec -T -u ad backend sh -ec 'test "$HOME" = /home/ad && ! id 
 else
     fallo "a imaxe web non ten a conta ad limpa"
 fi
-if docker compose exec -T -u ad backend sh -c 'MYSQL_PWD="$DB_PASSWORD" mysql -h "$DB_HOST" -u "$DB_USER" "$DB_NAME" -e "SELECT nome FROM alumnado"' 2>/dev/null | grep -q 'Uxía'; then
+alumnado=$(docker compose exec -T -u ad backend sh -c 'MYSQL_PWD="$DB_PASSWORD" mysql -h "$DB_HOST" -u "$DB_USER" "$DB_NAME" -e "SELECT nome FROM alumnado"' 2>/dev/null)
+if grep -q 'Uxía' <<< "$alumnado"; then
     ok "cliente mysql e acentos (utf8mb4)"
 else
     fallo "cliente mysql (credenciais cambiadas no .env? BD sen os datos de exemplo?)"
@@ -231,7 +246,7 @@ if [[ $CHECK_DOC -eq 1 ]]; then
             fi
         done
     else
-        fallo "daw-start-doc: últimas liñas do log:"; tail -20 "$LOG"
+        fallo "daw-start-doc: últimas liñas do log:"; amosar_log
     fi
 fi
 
@@ -257,7 +272,7 @@ if [[ $CHECK_FRONTEND -eq 1 ]]; then
             aviso "non se atopou ssh; non se comproba a conexión dwcc-angular"
         fi
     else
-        fallo "daw-start-frontend: últimas liñas do log:"; tail -20 "$LOG"
+        fallo "daw-start-frontend: últimas liñas do log:"; amosar_log
     fi
 fi
 

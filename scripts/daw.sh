@@ -353,8 +353,9 @@ case "$ACTION" in
         wait_docker || { echo 'Docker non responde.' >&2; exit 1; }
         remove_old_services
         rename_old_images >&2
-        if docker compose "${COMPOSE_ARGS[@]}" ps --status running --services | grep -Fxq backend \
-            || [[ " $OLD_RUNNING " == *" web "* ]]; then
+        # Nunha variable: con pipefail, `| grep -q` pode dar erro aínda que backend estea na lista.
+        running=$(docker compose "${COMPOSE_ARGS[@]}" ps --status running --services)
+        if grep -Fxq backend <<< "$running" || [[ " $OLD_RUNNING " == *" web "* ]]; then
             docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps --force-recreate --wait --wait-timeout 300 backend >&2
             echo restarted
         fi

@@ -17,6 +17,20 @@ LOCK_FILE="$LOCK_BASE/daw-dev-keep-alive-$(id -u)-${PROJ_HASH}.lock"
 # Os arranques repetidos comparten unha única sesión de mantemento.
 exec 9>"$LOCK_FILE"
 flock -n 9 || exit 0
-while docker compose "${COMPOSE_ARGS[@]}" --profile frontend --profile doc ps --status running -q | grep -q .; do
-    sleep 20
+
+# A saída vai a unha variable, non a `| grep -q .`: grep pecha a canalización coa primeira liña e,
+# con pipefail, Docker Compose remataba con erro nun 1 % das comprobacións aínda con contedores en
+# marcha. A sesión acababa aos poucos minutos e WSL pechábase con eles.
+# Tampouco remata por unha soa lectura baleira ou fallida (Docker reiniciándose, ou un contedor
+# que se está a recrear): fan falta varias seguidas.
+INTERVALO=${DAW_KEEP_ALIVE_INTERVAL:-20}
+sen_contedores=0
+while ((sen_contedores < 3)); do
+    ids=$(docker compose "${COMPOSE_ARGS[@]}" --profile frontend --profile doc ps --status running -q 2>/dev/null) || ids=
+    if [[ -n $ids ]]; then
+        sen_contedores=0
+    else
+        sen_contedores=$((sen_contedores + 1))
+    fi
+    sleep "$INTERVALO"
 done

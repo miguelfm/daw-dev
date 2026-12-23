@@ -15,6 +15,8 @@ BOOTSTRAP_VERSION='5.3.9'
 BOOTSTRAP_URL="${DAW_BOOTSTRAP_CSS_URL:-https://cdn.jsdelivr.net/npm/bootstrap@${BOOTSTRAP_VERSION}/dist/css/bootstrap.min.css}"
 BOOTSTRAP_SHA256="${DAW_BOOTSTRAP_CSS_SHA256:-9caac977a0af0c2229abd397eee3345899c4020da2a1a0b711c1cc543fe3719d}"
 
+PICO_CACHE_NAME="pico-${PICO_VERSION}.min.css"
+BOOTSTRAP_CACHE_NAME="bootstrap-${BOOTSTRAP_VERSION}.min.css"
 DEFAULT_CORS_ORIGINS="${DAW_LARAVEL_CORS_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200}"
 ASSETS_CACHE="${DAW_ASSETS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/daw-dev/assets}"
 
@@ -61,12 +63,33 @@ sha256_of() {
     fi
 }
 
+# Pon en $2 o contido do temporal $1 e conserva os permisos de $2. Con mv quedaría o modo 600 de
+# mktemp, e na aula Apache executa PHP como www-data: non podería ler o .env nin as vistas.
+replace_content() {
+    cat < "$1" > "$2"
+    rm -f -- "$1"
+}
+
+# Laravel corta un valor sen comiñas no primeiro espazo ou #; entre comiñas dobres hai que
+# escapar \, " e $.
+dotenv_value() {
+    local value=$1
+    if [[ ! $value =~ ^[A-Za-z0-9_.,:/@%+=-]*$ ]]; then
+        value=${value//\\/\\\\}
+        value=${value//\"/\\\"}
+        value=${value//\$/\\\$}
+        value="\"$value\""
+    fi
+    printf '%s' "$value"
+}
+
 set_env_var() {
     local file=$1 key=$2 value=$3 tmp
     [[ -f $file ]] || return 0
     tmp=$(mktemp "${file}.XXXXXX")
-    awk -v k="$key" -v v="$value" '
-        BEGIN { done = 0 }
+    # O valor vai no contorno: con -v, awk interpretaría as súas barras invertidas.
+    DAW_ENV_VALUE=$value awk -v k="$key" '
+        BEGIN { done = 0; v = ENVIRON["DAW_ENV_VALUE"] }
         !done && ($0 ~ "^" k "=" || $0 ~ "^#[[:space:]]*" k "=") {
             print k "=" v
             done = 1
@@ -79,27 +102,29 @@ set_env_var() {
             }
         }
     ' "$file" > "$tmp"
-    mv -f -- "$tmp" "$file"
+    replace_content "$tmp" "$file"
 }
 
-# Copia un recurso da caché a public/. A caché garda os ficheiros co modo 600
+# Copia o recurso $1 da caché a $2. A caché garda os ficheiros co modo 600
 # de mktemp; a copia leva 644 para que Apache (www-data) poida servila.
 copy_cached_asset() {
-    cp -- "$1" "$2"
-    chmod 644 -- "$2"
+    mkdir -p -- "$(dirname -- "$2")"
+    cp -- "$ASSETS_CACHE/$1" "$2"
+    chmod 644 "$2"
 }
 
-fetch_verified_asset() {
-    local label=$1 url=$2 expected_sha=$3 cache_name=$4 dest=$5
+# Deixa na caché un recurso co SHA256 comprobado. Chámase antes de crear o proxecto: sen rede ou
+# cun ficheiro alterado, a orde remata sen deixar nada a medias.
+cache_verified_asset() {
+    local label=$1 url=$2 expected_sha=$3 cache_name=$4
     local cached tmp actual
     expected_sha=$(printf '%s' "$expected_sha" | tr '[:upper:]' '[:lower:]')
-    mkdir -p -- "$ASSETS_CACHE" "$(dirname -- "$dest")"
+    mkdir -p -- "$ASSETS_CACHE"
     cached="$ASSETS_CACHE/$cache_name"
 
     if [[ -f $cached ]]; then
         actual=$(sha256_of "$cached")
         if [[ $actual == "$expected_sha" ]]; then
-            copy_cached_asset "$cached" "$dest"
             printf 'Estilos (%s): reutilizados desde a caché local verificada.\n' "$label"
             return 0
         fi
@@ -118,7 +143,6 @@ fetch_verified_asset() {
         die "O SHA256 de $label non coincide (obtido: $actual; esperado: $expected_sha)."
     fi
     mv -f -- "$tmp" "$cached"
-    copy_cached_asset "$cached" "$dest"
 }
 
 write_app_js() {
@@ -133,8 +157,7 @@ EOF
 
 write_pico_files() {
     local target=$1
-    fetch_verified_asset "Pico CSS v${PICO_VERSION}" "$PICO_URL" "$PICO_SHA256" \
-        "pico-${PICO_VERSION}.min.css" "$target/public/css/pico.min.css"
+    copy_cached_asset "$PICO_CACHE_NAME" "$target/public/css/pico.min.css"
 
     cat << 'EOF' > "$target/public/css/app.css"
 /* Axustes mínimos sobre Pico CSS para alertas flash, erros e accións en táboas. */
@@ -194,8 +217,7 @@ EOF
 
 write_bootstrap_files() {
     local target=$1
-    fetch_verified_asset "Bootstrap v${BOOTSTRAP_VERSION}" "$BOOTSTRAP_URL" "$BOOTSTRAP_SHA256" \
-        "bootstrap-${BOOTSTRAP_VERSION}.min.css" "$target/public/css/bootstrap.min.css"
+    copy_cached_asset "$BOOTSTRAP_CACHE_NAME" "$target/public/css/bootstrap.min.css"
 
     cat << 'EOF' > "$target/public/css/app.css"
 /* Axustes mínimos sobre Bootstrap 5 para accións en táboas. */
@@ -212,6 +234,15 @@ write_bootstrap_files() {
 EOF
     write_app_js "$target"
     patch_bootstrap_paginator "$target/app/Providers/AppServiceProvider.php"
+    check_patched "$target/app/Providers/AppServiceProvider.php" 'Paginator::useBootstrapFive' \
+        "Engade \\Illuminate\\Pagination\\Paginator::useBootstrapFive(); no método boot() para paxinar con Bootstrap."
+}
+
+# Os parches dependen do formato dos ficheiros de Laravel, que pode cambiar nunha versión nova.
+# Despois de cada un compróbase que quedou feito: se non, avisa e di como facelo á man.
+check_patched() {
+    local file=$1 expected=$2 advice=$3
+    grep -Fq -- "$expected" "$file" 2>/dev/null || warn "Non se puido axustar $file automaticamente. $advice"
 }
 
 patch_bootstrap_paginator() {
@@ -239,7 +270,7 @@ patch_bootstrap_paginator() {
             }
         }
     ' "$provider" > "$tmp"
-    mv -f -- "$tmp" "$provider"
+    replace_content "$tmp" "$provider"
 }
 
 write_none_files() {
@@ -349,7 +380,7 @@ patch_vite_config() {
             { print }
         ' "$vite_file" > "$tmp"
     fi
-    mv -f -- "$tmp" "$vite_file"
+    replace_content "$tmp" "$vite_file"
 }
 
 write_blade_components() {
@@ -616,7 +647,7 @@ EOF
             print
         }
     ' "$target/resources/views/welcome.blade.php" > "$tmp"
-    mv -f -- "$tmp" "$target/resources/views/welcome.blade.php"
+    replace_content "$tmp" "$target/resources/views/welcome.blade.php"
 }
 
 patch_cors_config() {
@@ -635,7 +666,13 @@ patch_cors_config() {
         }
         { print }
     ' "$cors_file" > "$tmp"
-    mv -f -- "$tmp" "$cors_file"
+    replace_content "$tmp" "$cors_file"
+}
+
+# As migracións e npm pódense repetir no proxecto xa creado: se fallan, avisa e segue.
+run_migrations() {
+    (cd "$1" && php artisan migrate --force --no-interaction) \
+        || warn "Fallaron as migracións. Corrixe o erro e executa: cd $1 && php artisan migrate"
 }
 
 configure_mariadb() {
@@ -645,16 +682,16 @@ configure_mariadb() {
     local db_pass="${DB_PASSWORD:-abc123..}"
 
     set_env_var "$target/.env" DB_CONNECTION mariadb
-    set_env_var "$target/.env" DB_HOST "$db_host"
+    set_env_var "$target/.env" DB_HOST "$(dotenv_value "$db_host")"
     set_env_var "$target/.env" DB_PORT 3306
     set_env_var "$target/.env" DB_DATABASE "$db_name"
-    set_env_var "$target/.env" DB_USERNAME "$db_user"
-    set_env_var "$target/.env" DB_PASSWORD "$db_pass"
+    set_env_var "$target/.env" DB_USERNAME "$(dotenv_value "$db_user")"
+    set_env_var "$target/.env" DB_PASSWORD "$(dotenv_value "$db_pass")"
 
     if command -v mariadb >/dev/null 2>&1 \
         && MYSQL_PWD="$db_pass" mariadb --protocol=TCP -h "$db_host" -u "$db_user" "$db_name" -e 'SELECT 1' >/dev/null 2>&1; then
         printf 'MariaDB dispoñible (%s@%s/%s): executando migracións...\n' "$db_user" "$db_host" "$db_name"
-        (cd "$target" && php artisan migrate --force --no-interaction)
+        run_migrations "$target"
     else
         warn "Non se puido conectar á base de datos '$db_name' en MariaDB ($db_host) como '$db_user'."
         warn "Arranca MariaDB con 'daw-start-db' (e crea a BD '$db_name' se non é 'dwcs') e executa: cd $target && php artisan migrate"
@@ -736,8 +773,23 @@ fi
 command -v composer >/dev/null 2>&1 || die "Non se atopou composer. Executa esta orde dentro de daw-shell ou do Dev Container."
 command -v php >/dev/null 2>&1 || die "Non se atopou php. Executa esta orde dentro de daw-shell ou do Dev Container."
 
+case "$CSS_PROFILE" in
+    pico) cache_verified_asset "Pico CSS v${PICO_VERSION}" "$PICO_URL" "$PICO_SHA256" "$PICO_CACHE_NAME" ;;
+    bootstrap) cache_verified_asset "Bootstrap v${BOOTSTRAP_VERSION}" "$BOOTSTRAP_URL" "$BOOTSTRAP_SHA256" "$BOOTSTRAP_CACHE_NAME" ;;
+esac
+
+# Un proxecto a medias impediría repetir a orde («O destino xa existe»). O destino non existía
+# (comprobouse arriba): o que hai nel creouno esta execución.
+discard_incomplete_project() {
+    local status=$?
+    [[ $status -ne 0 && -d $TARGET ]] || return 0
+    rm -rf -- "$TARGET"
+    warn "Borrouse o proxecto incompleto $TARGET. Corrixe o erro e repite a orde."
+}
+
 parent_dir=$(dirname -- "$TARGET")
 mkdir -p -- "$parent_dir"
+trap discard_incomplete_project EXIT
 
 composer_args=(create-project --prefer-dist --no-interaction laravel/laravel "$TARGET")
 if [[ -n $LARAVEL_VERSION ]]; then
@@ -762,9 +814,12 @@ case "$CSS_PROFILE" in
         ;;
     tailwind)
         patch_vite_config "$TARGET/vite.config.js"
+        check_patched "$TARGET/vite.config.js" 0.0.0.0 \
+            "Engade server: { host: '0.0.0.0', hmr: { host: 'localhost' } } para abrir Vite desde o navegador do equipo."
         if command -v npm >/dev/null 2>&1; then
             printf 'Instalando dependencias de Vite e Tailwind...\n'
-            (cd "$TARGET" && npm install --no-audit --no-fund && npm run build)
+            (cd "$TARGET" && npm install --no-audit --no-fund && npm run build) \
+                || warn "Fallou npm; executa 'npm install && npm run build' dentro de $TARGET."
         else
             warn "Non se atopou npm; executa 'npm install && npm run build' dentro de $TARGET."
         fi
@@ -783,6 +838,8 @@ if [[ $ENABLE_API -eq 1 ]]; then
     (cd "$TARGET" && php artisan install:api --without-migration-prompt --no-interaction)
     (cd "$TARGET" && php artisan config:publish cors --no-interaction)
     patch_cors_config "$TARGET/config/cors.php"
+    check_patched "$TARGET/config/cors.php" CORS_ALLOWED_ORIGINS \
+        "Pon en allowed_origins as orixes de Angular: $DEFAULT_CORS_ORIGINS."
     set_env_var "$TARGET/.env" CORS_ALLOWED_ORIGINS "$DEFAULT_CORS_ORIGINS"
     set_env_var "$TARGET/.env.example" CORS_ALLOWED_ORIGINS "$DEFAULT_CORS_ORIGINS"
 fi
@@ -790,8 +847,9 @@ fi
 if [[ $DB_ENGINE == mariadb ]]; then
     configure_mariadb "$TARGET" "$DB_TARGET_NAME"
 elif [[ $ENABLE_API -eq 1 ]]; then
-    (cd "$TARGET" && php artisan migrate --force --no-interaction)
+    run_migrations "$TARGET"
 fi
+trap - EXIT
 
 printf '\nProxecto listo en %s\n' "$TARGET"
 printf '  cd %s\n' "$TARGET"

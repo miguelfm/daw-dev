@@ -2,7 +2,7 @@
 """Helper routines shared by the DAW Dev shell scripts (Python 3 stdlib only).
 
 Centralizes container inspection, bind-mount resolution, .env parsing, SSH config
-management, offline documentation release fetching, and local Linux setup rendering
+management, offline documentation release fetching, and VS Code Dev Container URIs
 so Bash launchers remain small, readable, and easy to unit-test.
 """
 from datetime import datetime, timezone
@@ -20,10 +20,31 @@ import urllib.parse
 import urllib.request
 
 
-def _docker(*args):
+def _docker(*args, quiet=False):
     return subprocess.run(
-        ('docker', *args), check=True, stdout=subprocess.PIPE, encoding='utf-8'
+        ('docker', *args), check=True, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL if quiet else None, encoding='utf-8'
     ).stdout
+
+
+def _write_atomic(path: Path, text: str, mode: int):
+    """Replace a text file in one step: an interrupted write never leaves it truncated.
+
+    Symlinks are followed, so a file managed as dotfiles keeps its link.
+    """
+    target = Path(os.path.realpath(path))
+    fd, tmp_name = tempfile.mkstemp(prefix=f'.{target.name}.', suffix='.tmp', dir=target.parent)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(text)
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def _nanoseconds(stamp: str) -> int:
@@ -35,7 +56,8 @@ def _nanoseconds(stamp: str) -> int:
 
 
 def read_env_value(env_path: Path, key: str, default: str = '') -> str:
-    """Read the last assignment to KEY from a .env file, handling quotes and comments."""
+    """Read the last assignment to KEY from a .env file, as Docker Compose does: a comment may
+    follow a quoted value, and a # inside the quotes belongs to the value."""
     if not env_path.is_file():
         return default
     value = default
@@ -49,8 +71,9 @@ def read_env_value(env_path: Path, key: str, default: str = '') -> str:
         if not line.startswith(prefix):
             continue
         val = line[len(prefix):].strip()
-        if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
-            val = val[1:-1]
+        quoted = re.fullmatch(r"""(["'])(.*?)\1\s*(?:#.*)?""", val)
+        if quoted:
+            val = quoted.group(2)
         elif ' #' in val:
             val = val.split(' #', 1)[0].rstrip()
         value = val
@@ -135,7 +158,11 @@ def cmd_web_root(args):
         return source
 
     try:
-        containers = _docker(*compose, 'ps', '--all', '--quiet', 'backend').split()
+        containers = _docker(*compose, 'ps', '--all', '--quiet', 'backend', quiet=True).split()
+    except subprocess.CalledProcessError:
+        # Docker is stopped: the Compose files still say where the web root is.
+        containers = []
+    try:
         mounts = []
         if containers:
             template = '{{if ne (index .Config.Labels "com.docker.compose.oneoff") "True"}}{{json .Mounts}}{{end}}'
@@ -321,15 +348,14 @@ def cmd_update_ssh_config(args):
         else:
             skip = False
             if use_tilde:
-                resolved = subprocess.run(
-                    ['ssh', '-G', 'dwcc-angular'], capture_output=True, text=True, check=True
-                ).stdout
-                skip = 'hostname dwcc-angular\n' not in resolved
+                resolved = subprocess.run(['ssh', '-G', 'dwcc-angular'], capture_output=True, text=True)
+                if resolved.returncode != 0:
+                    sys.exit(f'Erro: ssh non puido ler {config}: {resolved.stderr.strip()}')
+                skip = 'hostname dwcc-angular\n' not in resolved.stdout
             new = old if skip else (block + ('\n' if old and not old.startswith('\n') else '') + old)
 
     if new != old or not config.exists():
-        config.write_text(new, encoding='utf-8')
-        config.chmod(0o600)
+        _write_atomic(config, new, 0o600)
 
 
 def _parse_devcontainer_uri(uri: str):
@@ -592,21 +618,9 @@ def cmd_prune_vscode_stale(args):
 
         if storage_changed:
             try:
-                mode = storage_path.stat().st_mode & 0o777
-                fd, tmp_name = tempfile.mkstemp(prefix='.storage.', suffix='.tmp', dir=storage_path.parent)
-                try:
-                    with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-                        json.dump(storage_data, handle, indent=4, ensure_ascii=False)
-                        handle.write('\n')
-                    os.chmod(tmp_name, mode)
-                    os.replace(tmp_name, storage_path)
-                    changed_any = True
-                except Exception:
-                    try:
-                        os.unlink(tmp_name)
-                    except OSError:
-                        pass
-                    raise
+                text = json.dumps(storage_data, indent=4, ensure_ascii=False) + '\n'
+                _write_atomic(storage_path, text, storage_path.stat().st_mode & 0o777)
+                changed_any = True
             except OSError:
                 pass
 
