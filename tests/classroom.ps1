@@ -1,10 +1,23 @@
 ﻿#requires -Version 5.1
+<#
+.SYNOPSIS
+Probas dos scripts de PowerShell, en Windows PowerShell 5.1 e PowerShell 7 (Windows e Linux).
+.EXAMPLE
+./tests/classroom.ps1 -Name overlay
+Só as probas co texto no nome.
+.EXAMPLE
+./tests/classroom.ps1 -Part 1 -Parts 4
+A primeira de catro quendas, que se poden executar á vez.
+#>
+param([string]$Name,[int]$Part=1,[ValidateRange(1,16)][int]$Parts=1)
 $ErrorActionPreference='Stop'
+$script:Only=$Name;$script:Part=$Part;$script:Parts=$Parts;$script:Index=0
 $script:Repo=Split-Path $PSScriptRoot
 $script:ModulePath=Join-Path $script:Repo 'windows/classroom/daw-classroom.psm1'
 $script:Temp=Join-Path ([IO.Path]::GetTempPath()) ('daw-tests-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $script:Temp|Out-Null
 $script:Count=0
+$script:Failures=@()
 # daw.ps1 repón os lanzadores en .local\bin: nas probas, só no perfil temporal da súa.
 $env:DAW_SKIP_LAUNCHER_REPAIR='1'
 function Assert($Condition,[string]$Message='Assertion failed'){if(-not $Condition){throw $Message}}
@@ -14,12 +27,26 @@ function Throws([scriptblock]$Body,[string]$Pattern='.'){
     Assert $caught 'Expected an exception'
 }
 function Test([string]$Name,[scriptblock]$Body){
+    if($script:Only -and $Name.IndexOf($script:Only,[StringComparison]::OrdinalIgnoreCase) -lt 0){return}
+    if(($script:Index++ % $script:Parts) -ne $script:Part-1){return}
     Remove-Module daw-classroom -Force -ErrorAction SilentlyContinue
     Import-Module $script:ModulePath -Force
     $script:M=Get-Module daw-classroom
-    & $Body
+    # Un fallo non agocha as probas seguintes: anótase coa súa liña e ao final lístanse todos.
+    try{& $Body}catch{
+        $where=@($_.ScriptStackTrace -split '\r?\n'|Where-Object {$_ -match 'classroom\.ps1' -and $_ -notmatch '^at (Assert|Throws|Test),'})|Select-Object -First 1
+        $script:Failures+="$Name`n     $($_.Exception.Message)`n     $where"
+        Write-Host "FAIL $($script:Failures[-1])"
+        return
+    }
     $script:Count++
     Write-Host "PASS $Name"
+}
+# Lanzadores de Windows segundo o propio instalador: as probas non repiten a lista nin a súa conta.
+function Get-LauncherNames{
+    $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Repo 'windows/install-daw-commands.ps1'),[ref]$null,[ref]$null)
+    $commands=$ast.Find({param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$commands'},$true)
+    @($commands.Find({param($n) $n -is [Management.Automation.Language.HashtableAst]},$true).KeyValuePairs|ForEach-Object {$_.Item1.Value}|Sort-Object)
 }
 try{
     Test 'PowerShell sources parse' {
@@ -27,6 +54,14 @@ try{
             $e=$null;$null=[Management.Automation.Language.Parser]::ParseFile($f.FullName,[ref]$null,[ref]$e)
             Assert ($e.Count -eq 0) "$($f.Name): $e"
         }
+    }
+    Test 'PowerShell files with accents have a BOM: Windows PowerShell 5.1 reads the others as ANSI' {
+        $bad=foreach($f in @('windows','wsl','tests')|ForEach-Object {Get-ChildItem (Join-Path $script:Repo $_) -Recurse -Include *.ps1,*.psm1}){
+            $b=[IO.File]::ReadAllBytes($f.FullName)
+            $bom=$b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF
+            if(-not $bom -and [IO.File]::ReadAllText($f.FullName) -match '[^\x00-\x7F]'){$f.Name}
+        }
+        Assert (-not $bad) "Without BOM: $($bad -join ', ')"
     }
     Test 'advanced scripts do not use PSScriptRoot as a parameter default' {
         # Con [CmdletBinding()] e powershell.exe -File, Windows PowerShell 5.1 deixa baleiro
@@ -77,13 +112,13 @@ exit 0
             Assert ([IO.File]::ReadAllText((Join-Path $bin 'daw-start.cmd'),$enc) -ceq $old) 'Replaced an existing launcher'
             $activate=[IO.File]::ReadAllText((Join-Path $bin 'daw-activate.cmd'),$enc)
             Assert ($activate.Contains("-File ""$launcher"" -Action activate -Distribution ""Debian"" %*")) 'daw-activate not restored'
-            Assert (@(Get-ChildItem $bin -Filter 'daw-*.cmd').Count -eq 21)
+            Assert ((@(Get-ChildItem $bin -Filter 'daw-*.cmd'|ForEach-Object {$_.BaseName}|Sort-Object) -join ',') -eq ((Get-LauncherNames) -join ',')) 'Launchers differ from the installer list'
             Assert (Test-Path -LiteralPath (Join-Path $bin 'daw-laravel-new.cmd')) 'daw-laravel-new not restored'
             Assert (($env:Path -split ';') -contains $bin) 'PATH not restored'
             # Sen ningún lanzador, restáuranse todos.
             $bin=Get-Bin 'repair empty'
             $null=& $launcher -Action help -Distribution 'Debian-Proba'
-            Assert (@(Get-ChildItem $bin -Filter 'daw-*.cmd').Count -eq 21)
+            Assert ((@(Get-ChildItem $bin -Filter 'daw-*.cmd'|ForEach-Object {$_.BaseName}|Sort-Object) -join ',') -eq ((Get-LauncherNames) -join ',')) 'Launchers differ from the installer list'
             Assert ([IO.File]::ReadAllText((Join-Path $bin 'daw-www.cmd'),$enc).Contains('-Distribution "Debian-Proba"'))
             # Variante da aula: a copia do launcher leva o instalador e mantén a ruta e o usuario.
             $bin=Get-Bin 'repair aula'
@@ -964,6 +999,54 @@ foreach(`$n in `$Number){
         }
         Assert ('activate.ps1' -in @(Get-DawSetupFiles))
     }
+    Test 'the stage carries every file that Compose mounts from the repository' {
+        # Se falta un, os seus cambios non chegan á aula; e se é novo, Docker crea un directorio no seu lugar.
+        $stage=Join-Path $script:Temp 'mounts-stage'
+        $null=New-DawProjectStage (Join-Path $script:Repo 'windows/classroom') $stage
+        $mounts=foreach($f in 'compose.yaml','windows/classroom/overlay/compose.override.yaml'){
+            [regex]::Matches([IO.File]::ReadAllText((Join-Path $script:Repo $f)),'(?m)^\s*(?:- |source: )\./([^:\s]+)')|ForEach-Object {$_.Groups[1].Value}
+        }
+        # Os que non son do repositorio: o código do alumnado e a chave que crea daw-start-frontend.
+        $mounts=@($mounts|Where-Object {$_ -notin @('angular','docker/angular/ssh-key.pub')}|Sort-Object -Unique)
+        Assert ($mounts.Count -ge 5 -and 'docker/mariadb/init' -in $mounts) "Mounts not found: $mounts"
+        foreach($p in $mounts){
+            $source=@($script:Repo,(Join-Path $script:Repo 'windows/classroom/overlay')|ForEach-Object {Join-Path $_ $p}|Where-Object {Test-Path -LiteralPath $_})[0]
+            Assert ([bool]$source) "Mounted but not in the repository: $p"
+            $names=if(Test-Path -LiteralPath $source -PathType Container){@(Get-ChildItem -LiteralPath $source -File|ForEach-Object {"$p/$($_.Name)"})}else{@($p)}
+            foreach($name in $names){Assert (Test-Path -LiteralPath (Join-Path $stage "files/$name") -PathType Leaf) "Mounted but not in the stage: $name"}
+        }
+    }
+    Test 'computer names and addresses come only from the module' {
+        $c=Get-DawComputer 34 1
+        Assert ($c.NetBios -ceq 'A34EQ01' -and $c.Name -ceq "A34EQ01.$(Get-DawDomain)" -and $c.Address -ceq '172.21.34.1' -and $c.Number -eq 1)
+        $c=Get-DawComputer 31 28 'example.org'
+        Assert ($c.Name -ceq 'A31EQ28.example.org' -and $c.Address -ceq '172.21.31.28')
+        Assert ((Get-DawBroadcastAddress 31) -ceq '172.21.31.255')
+        foreach($f in Get-ChildItem (Join-Path $script:Repo 'windows') -Recurse -Include *.ps1){
+            $code=([IO.File]::ReadAllText($f.FullName) -replace '(?s)<#.*?#>') -replace '(?m)#.*$'
+            $repeated=[regex]::Match($code,'EQ\{|172\.21\.|iesrodolfoucha')
+            Assert (-not $repeated.Success) "Topology repeated in $($f.Name): $($repeated.Value)"
+        }
+    }
+    Test 'PowerOff never falls back to a default classroom' {
+        Throws {& (Join-Path $script:Repo 'windows/classroom/manage.ps1') -Action PowerOff -Number 1} 'indica -Classroom'
+        $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Repo 'windows/classroom/power-off.ps1'),[ref]$null,[ref]$null)
+        $p=@($ast.ParamBlock.Parameters|Where-Object {$_.Name.VariablePath.UserPath -eq 'Classroom'})[0]
+        Assert (-not $p.DefaultValue -and ($p.Attributes|Where-Object {$_.TypeName.Name -eq 'Parameter'}).NamedArguments.ArgumentName -contains 'Mandatory')
+    }
+    if($IsLinux){Test 'the Bash embedded in PowerShell has valid syntax and passes shellcheck' {
+        $dir=Join-Path $script:Temp 'embedded';New-Item -ItemType Directory -Path $dir|Out-Null
+        foreach($f in Get-ChildItem (Join-Path $script:Repo 'windows') -Recurse -Include *.ps1,*.psm1){
+            $ast=[Management.Automation.Language.Parser]::ParseFile($f.FullName,[ref]$null,[ref]$null)
+            foreach($s in $ast.FindAll({param($n) $n -is [Management.Automation.Language.StringConstantExpressionAst] -and "$($n.StringConstantType)" -match 'HereString' -and $n.Value -match '(?m)^set -e'},$true)){
+                [IO.File]::WriteAllText((Join-Path $dir "$($f.BaseName)-$($s.Extent.StartLineNumber).sh"),($s.Value -replace "`r`n","`n")+"`n")
+            }
+        }
+        $scripts=@(Get-ChildItem $dir)
+        Assert ($scripts.Count -ge 7) "Only $($scripts.Count) scripts found"
+        foreach($s in $scripts){$out=& bash -n $s.FullName 2>&1;Assert ($LASTEXITCODE -eq 0) "$($s.Name): $out"}
+        if(Get-Command shellcheck -ErrorAction SilentlyContinue){$out=& shellcheck -s bash -S warning $scripts.FullName;Assert ($LASTEXITCODE -eq 0) ($out -join "`n")}
+    }}
     Test 'the stage takes Compose, Angular and keep-alive from the repository, without overlay copies' {
         $stage=Join-Path $script:Temp 'shared-stage'
         $null=New-DawProjectStage (Join-Path $script:Repo 'windows/classroom') $stage
@@ -1211,7 +1294,7 @@ foreach(`$n in `$Number){
             Throws { & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -Wsl -Local } 'Choose only one'
             Throws { & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -Wsl -Container } 'Choose only one'
             Throws { & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -Local -Container } 'Choose only one'
-            Throws { & $dawPath -Action code -Distribution Debian -ProjectPath $script:Repo -Wsl } '-Wsl requires a project inside WSL'
+            Throws { & $dawPath -Action code -Distribution Debian -ProjectPath 'C:\proxectos\daw-dev' -Wsl } '-Wsl requires a project inside WSL'
         }finally{
             foreach($k in $saved.Keys){
                 if($null -eq $saved[$k]){Remove-Item "env:$k" -ErrorAction SilentlyContinue}else{Set-Item "env:$k" $saved[$k]}
@@ -1438,5 +1521,8 @@ foreach(`$n in `$Number){
             Assert ($p.LogonType -in @('Interactive',3) -and $p.RunLevel -in @('Limited',0)) ('Unexpected token: '+$p.LogonType+'/'+$p.RunLevel)
         }
     }
-    Write-Host "ALL $script:Count POWERSHELL TESTS PASSED"
+    if($script:Failures.Count){throw "$($script:Failures.Count) of $($script:Count+$script:Failures.Count) PowerShell tests failed:`n- $($script:Failures -join "`n- ")"}
+    if(-not $script:Count){throw "No test matches: $($script:Only)"}
+    if($script:Only -or $script:Parts -gt 1){Write-Host "$script:Count POWERSHELL TESTS PASSED (part $($script:Part) of $($script:Parts))"}
+    else{Write-Host "ALL $script:Count POWERSHELL TESTS PASSED"}
 }finally{Remove-Module daw-classroom -Force -ErrorAction SilentlyContinue;Remove-Item -LiteralPath $script:Temp -Recurse -Force}

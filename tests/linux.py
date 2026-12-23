@@ -3,14 +3,18 @@
 command installers, local Linux setup, and Compose healthchecks / pinned tags.
 
 Everything runs in isolated temporary directories with stubbed docker when needed, leaving
-the user's real ~/.local/bin, ~/.ssh, shell rc files, and Docker containers untouched.
+the user's real ~/.local/bin, ~/.ssh, shell rc files, .env, and Docker containers untouched.
+
+Usage: linux.py [name...] runs only the test functions whose name contains one of the words.
 """
+import concurrent.futures
 import hashlib
 import http.server
 import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import sqlite3
 import stat
@@ -19,16 +23,14 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 
 repo = pathlib.Path(__file__).resolve().parents[1]
-count = 0
 
 
 def check(name, condition, detail=''):
-    global count
     if not condition:
         raise AssertionError(f'{name}: {detail}')
-    count += 1
     print(f'PASS {name}')
 
 
@@ -40,19 +42,26 @@ def run(*args, cwd=None, env=None, check_rc=True):
 
 
 def copy_repo(dest):
-    for rel in filter(None, run('git', '-C', str(repo), 'ls-files', '-z').stdout.split('\0')):
+    """Copy the working tree without ignored files: no .env and no compose.override.yaml."""
+    listed = run('git', '-C', str(repo), 'ls-files', '-z', '--cached', '--others', '--exclude-standard').stdout
+    for rel in filter(None, listed.split('\0')):
         src = repo / rel
         if src.is_file():
             dst = dest / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
-    # Include untracked scripts created in this working tree (e.g., before git add)
-    for rel in ('scripts/daw_helpers.py', 'scripts/install-linux.sh', 'scripts/laravel-new.sh', '.github/dependabot.yml'):
-        src = repo / rel
-        if src.is_file():
-            dst = dest / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
+
+
+def write_stub(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('#!/usr/bin/env python3\n' + body, encoding='utf-8')
+    path.chmod(0o755)
+
+
+def clean_env(**extra):
+    """The environment without the variables that compose.yaml reads, so they keep their defaults."""
+    names = set(re.findall(r'\$\{(\w+)', (repo / 'compose.yaml').read_text(encoding='utf-8')))
+    return {**{k: v for k, v in os.environ.items() if k not in names}, **extra}
 
 
 def make_image_tarball(path, repo_tags):
@@ -64,7 +73,7 @@ def make_image_tarball(path, repo_tags):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def test_list_commands():
+def test_list_commands(base):
     linux_cmds = run('bash', str(repo / 'scripts/daw.sh'), '--list-commands').stdout.splitlines()
     model_cmds = run('bash', str(repo / 'scripts/daw.sh'), '--list-commands', '--model').stdout.splitlines()
     check('daw.sh --list-commands returns unique Linux commands including daw-publicar and daw-laravel-new',
@@ -79,6 +88,44 @@ def test_list_commands():
           model_cmds)
     bad = run('bash', str(repo / 'scripts/daw.sh'), '--list-commands', '--unknown', check_rc=False)
     check('daw.sh --list-commands rejects unknown options', bad.returncode == 2, bad.stderr)
+
+
+def test_shell_rules(base):
+    """Rules of docs/arquitectura.md that shellcheck does not know."""
+    listed = run('git', '-C', str(repo), 'ls-files', '--cached', '--others', '--exclude-standard', '*.sh').stdout.split()
+    scripts = {rel: (repo / rel).read_text(encoding='utf-8') for rel in listed if (repo / rel).is_file()}
+    # With pipefail, grep -q closes the pipe early and the command that writes to it may fail.
+    # A quoted sh -c script has no pipefail.
+    found = [f'{rel}:{n}' for rel, text in scripts.items() if 'pipefail' in text
+             for n, line in enumerate(text.splitlines(), 1)
+             if re.search(r'(?<!\|)\|\s*grep\s+-\w*q', line) and not re.search(r"^\s*#|\bsh -e?c '", line)]
+    check('no shell script pipes a command into grep -q under pipefail', len(scripts) >= 10 and not found, found)
+
+
+def test_commands_match_across_platforms(base):
+    """A new daw-* command has to reach Linux, Windows, the classroom and the help, or be listed here."""
+    only_linux = {'daw', 'daw-publicar'}
+    only_windows = {'daw-activate', 'daw-wsl-shell', 'daw-www'}
+    daw = str(repo / 'scripts/daw.sh')
+    linux = set(run('bash', daw, '--list-commands').stdout.split())
+    model = set(run('bash', daw, '--list-commands', '--model').stdout.split())
+    installer = (repo / 'windows/install-daw-commands.ps1').read_text(encoding='utf-8-sig')
+    actions = dict(re.findall(r"^    '(daw-[a-z-]+)' = '([a-z-]+)'", installer, re.M))
+    windows = set(actions)
+    launcher = (repo / 'windows/daw.ps1').read_text(encoding='utf-8-sig')
+    cases = set(re.findall(r"'([a-z-]+)'", ' '.join(re.findall(r"^\s*(?:\{ \$_ -in )?('[a-z-]+'(?:, '[a-z-]+')*)(?: \})? \{", launcher, re.M))))
+    unknown = {name: action for name, action in actions.items() if action not in cases}
+    check('daw.ps1 handles the action of every Windows launcher', len(cases) > 10 and not unknown, (unknown, cases))
+    check('Linux and Windows install the same daw-* commands, except the known differences',
+          linux - only_linux == windows - only_windows and only_linux <= linux and only_windows <= windows,
+          {'only in Linux': linux - only_linux - windows, 'only in Windows': windows - only_windows - linux})
+    check('the classroom model installs a subset of the Linux commands', model <= linux, model - linux)
+    text = run('bash', daw, 'help').stdout
+    undocumented = {c for c in linux if not re.search(rf'(?<![\w-]){c}(?![\w-])', text)}
+    check('daw-help documents every command', not undocumented, undocumented)
+    names = (repo / 'scripts/daw.sh').read_text(encoding='utf-8')
+    unmapped = {c for c in linux - {'daw'} if not re.search(rf'(^|[\s|]){c}[|)]', names, re.M)}
+    check('daw.sh maps every command name to an action', not unmapped, unmapped)
 
 
 def test_install_daw_commands(base):
@@ -240,6 +287,40 @@ def test_setup_angular(base):
     bad = run('bash', str(proj / 'scripts/setup-angular.sh'), '--sync-host-key', '--key', 'not-a-key', env=env, check_rc=False)
     check('setup-angular.sh --sync-host-key rejects invalid host keys without overwriting',
           bad.returncode != 0 and kh.read_text(encoding='utf-8') == f'dwcc-angular {key2}\n')
+
+
+def test_ssh_config_is_safe(base):
+    """setup-angular.sh never damages the user's own ~/.ssh/config."""
+    proj = base / 'ssh-proj'
+    copy_repo(proj)
+    ssh_dir = base / 'home/.ssh'
+    dotfiles = base / 'dotfiles/ssh_config'
+    ssh_dir.mkdir(parents=True)
+    dotfiles.parent.mkdir()
+    dotfiles.write_text('Host deb\n    HostName 192.168.56.200\n', encoding='utf-8')
+    (ssh_dir / 'config').symlink_to(dotfiles)
+    env = dict(os.environ, DAW_SSH_DIR=str(ssh_dir))
+    run('bash', str(proj / 'scripts/setup-angular.sh'), env=env)
+    text = dotfiles.read_text(encoding='utf-8')
+    check('setup-angular.sh writes through a symlinked SSH config and leaves no temporary files',
+          (ssh_dir / 'config').is_symlink() and 'Host dwcc-angular' in text and 'Host deb' in text
+          and stat.S_IMODE(dotfiles.stat().st_mode) == 0o600
+          and [p.name for p in dotfiles.parent.iterdir()] == ['ssh_config'],
+          (text, list(dotfiles.parent.iterdir())))
+
+    # ssh rejects the user's config: a clear message, and the file stays as it was.
+    home = base / 'broken-home'
+    (home / '.ssh').mkdir(parents=True)
+    broken = 'Hostt deb\n'
+    (home / '.ssh/config').write_text(broken, encoding='utf-8')
+    write_stub(base / 'bin/ssh', 'import sys\nsys.exit("config: line 1: Bad configuration option: hostt")\n')
+    env = {k: v for k, v in os.environ.items() if k != 'DAW_SSH_DIR'}
+    env.update(HOME=str(home), PATH=f'{base / "bin"}:{os.environ["PATH"]}')
+    r = run('bash', str(proj / 'scripts/setup-angular.sh'), env=env, check_rc=False)
+    check('setup-angular.sh explains an SSH config that ssh cannot read, without changing it',
+          r.returncode != 0 and 'Bad configuration option' in r.stderr and 'Traceback' not in r.stderr
+          and (home / '.ssh/config').read_text(encoding='utf-8') == broken,
+          (r.returncode, r.stderr))
 
 
 def test_install_linux(base):
@@ -570,6 +651,19 @@ def test_helpers_and_keepalive(base):
           www == '/home/demo/html' and port == '127.0.0.1:2299' and missing == 'fallback',
           (www, port, missing))
 
+    cases = {
+        'NOTE="with note"  # why': 'with note',
+        "HASH='a # b'": 'a # b',
+        'QUOTE="it\'s"': "it's",
+        'EMPTY=': '',
+        'BARE=a#b': 'a#b',
+    }
+    env_file.write_text('\n'.join(cases) + '\n', encoding='utf-8')
+    got = {line: run('python3', str(repo / 'scripts/daw_helpers.py'), 'read-env', str(env_file),
+                     line.split('=', 1)[0], 'default').stdout.rstrip('\n') for line in cases}
+    check('daw_helpers.py read-env reads comments after quotes and # inside them like Compose',
+          got == cases, got)
+
     keep = (repo / 'scripts/keep-alive.sh').read_text(encoding='utf-8')
     check('keep-alive.sh uses per-user/project lock and checks profiled containers',
           '/tmp/daw-dev-keep-alive.lock' not in keep
@@ -597,31 +691,145 @@ def test_helpers_and_keepalive(base):
           and 'terminal.integrated.defaultProfile.osx' in vs_settings)
 
 
-def test_compose_and_dockerfile():
+# docker compose writes the container list line by line. A reader that closes the pipe after the
+# first line (grep -q) makes it fail, and with pipefail so does the whole pipeline.
+SLOW_LINES = '''
+def slow(lines):
+    for line in lines:
+        try:
+            print(line, flush=True)
+        except BrokenPipeError:
+            os._exit(1)
+        time.sleep(0.05)
+'''
+
+
+def test_keep_alive(base):
+    """The session that keeps WSL open ends only when there are really no containers left."""
+    if not shutil.which('flock'):
+        print('SKIP keep-alive.sh: no flock (it only runs in WSL)')
+        return
+    proj = base / 'keep-proj'
+    copy_repo(proj)
+    plan = base / 'plan'
+    write_stub(base / 'bin/docker', 'import os, sys, time\n' + SLOW_LINES + '''
+path = os.environ['DAW_STUB_PLAN']
+steps = open(path).read().split()
+step = steps.pop(0) if steps else 'extra'
+open(path, 'w').write(' '.join(steps))
+open(path + '.log', 'a').write(step + '\\n')
+if step == 'up':
+    slow(['1111', '2222'])
+elif step == 'fail':
+    sys.exit('Cannot connect to the Docker daemon')
+''')
+    env = dict(os.environ, PATH=f'{base / "bin"}:{os.environ["PATH"]}', XDG_RUNTIME_DIR=str(base),
+               DAW_STUB_PLAN=str(plan), DAW_KEEP_ALIVE_INTERVAL='0.02')
+    steps = 'up up fail up empty empty up empty fail empty'.split()
+    plan.write_text(' '.join(steps), encoding='utf-8')
+    run('bash', str(proj / 'scripts/keep-alive.sh'), env=env)
+    seen = (base / 'plan.log').read_text(encoding='utf-8').split()
+    check('keep-alive.sh survives slow, failed and isolated empty readings, and ends after three in a row',
+          seen == steps, seen)
+
+    plan.write_text('up ' * 100, encoding='utf-8')
+    first = subprocess.Popen(['bash', str(proj / 'scripts/keep-alive.sh')], env=env)
+    try:
+        deadline = time.monotonic() + 10
+        while len((base / 'plan.log').read_text(encoding='utf-8').split()) == len(steps) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        second = subprocess.run(['bash', str(proj / 'scripts/keep-alive.sh')], env=env, timeout=10)
+        check('keep-alive.sh keeps a single session per project',
+              second.returncode == 0 and first.poll() is None, (second.returncode, first.poll()))
+    finally:
+        first.kill()
+        first.wait()
+
+
+def test_restart_backend(base):
+    """restart-backend recreates a running backend even if docker compose writes the list slowly."""
+    proj = base / 'restart-proj'
+    copy_repo(proj)
+    log = base / 'docker.log'
+    write_stub(base / 'bin/docker', 'import os, sys, time\n' + SLOW_LINES + '''
+args = sys.argv[1:]
+open(os.environ['DAW_STUB_LOG'], 'a').write(' '.join(args) + '\\n')
+if 'ps' in args and '--services' in args:
+    slow(os.environ['DAW_STUB_RUNNING'].split())
+elif args[:2] == ['image', 'inspect']:
+    sys.exit(1)
+''')
+    for running, expected in (('backend db db-admin', 'restarted'), ('db', '')):
+        log.unlink(missing_ok=True)
+        env = dict(os.environ, PATH=f'{base / "bin"}:{os.environ["PATH"]}', DAW_STUB_LOG=str(log), DAW_STUB_RUNNING=running)
+        r = run('bash', str(proj / 'scripts/daw.sh'), 'restart-backend', env=env)
+        recreated = '--force-recreate' in log.read_text(encoding='utf-8')
+        check(f'daw.sh restart-backend with {running} running {"recreates it" if expected else "does nothing"}',
+              r.stdout.strip() == expected and recreated == bool(expected), (r.stdout, r.stderr, log.read_text(encoding='utf-8')))
+
+
+def test_compose_and_dockerfile(base):
     dockerfile = (repo / 'Dockerfile').read_text(encoding='utf-8')
-    check('Dockerfile pins mlocati/php-extension-installer instead of :latest',
-          'mlocati/php-extension-installer:latest' not in dockerfile
-          and 'mlocati/php-extension-installer:2.' in dockerfile)
-    check('Dockerfile includes Node.js 26, pcntl, sqlite3 and SHA256-verified Hurl for Laravel/API units',
-          'COPY --from=node:26.13.1-bookworm' in dockerfile
+    dockerfiles = {rel: (repo / rel).read_text(encoding='utf-8') for rel in ('Dockerfile', 'docker/angular/Dockerfile')}
+    dependabot = (repo / '.github/dependabot.yml').read_text(encoding='utf-8')
+    node_versions = {}
+    for rel, text in dockerfiles.items():
+        stages = re.findall(r'^FROM (\S+)(?: AS (\S+))?', text, re.M)
+        names = {name for _, name in stages if name}
+        copied = set(re.findall(r'^COPY --from=(\S+)', text, re.M))
+        check(f'{rel} declares every image in a FROM line, the only ones Dependabot updates',
+              copied <= names, (copied, names))
+        check(f'{rel} pins every image to a version',
+              all(re.search(r':(\d+(\.\d+)+|\$\{PHP_VERSION\})', image) for image, _ in stages), stages)
+        directory = '/' + str(pathlib.PurePosixPath(rel).parent).strip('.')
+        check(f'dependabot.yml watches the directory of {rel}', f'- "{directory}"' in dependabot, directory)
+        node_versions[rel] = {image for image, _ in stages if image.startswith('node:')}
+    check('both Dockerfiles use the same Node.js image',
+          len(set(map(frozenset, node_versions.values()))) == 1 and all(len(v) == 1 for v in node_versions.values()),
+          node_versions)
+    check('Dockerfile includes Node.js, pcntl, sqlite3 and SHA256-verified Hurl for Laravel/API units',
+          '/usr/local/bin/node' in dockerfile
           and 'pcntl' in dockerfile
           and 'sqlite3' in dockerfile
-          and 'ARG HURL_VERSION=8.1.0' in dockerfile
+          and re.search(r'^ARG HURL_VERSION=\d+\.\d+\.\d+$', dockerfile, re.M)
           and 'sha256sum -c -' in dockerfile)
-    angular_df = (repo / 'docker/angular/Dockerfile').read_text(encoding='utf-8')
-    check('docker/angular/Dockerfile pins exact Node and Angular CLI versions',
-          'FROM node:26.13.1-bookworm' in angular_df and 'ANGULAR_CLI_VERSION=22.3.0' in angular_df)
+    check('docker/angular/Dockerfile pins an exact Angular CLI version',
+          re.search(r'^ARG ANGULAR_CLI_VERSION=\d+\.\d+\.\d+$', dockerfiles['docker/angular/Dockerfile'], re.M))
+    check('the sample database script works with any DB_NAME',
+          not re.search(r'^\s*(USE|CREATE DATABASE)\b',
+                        (repo / 'docker/mariadb/init/01-exemplo.sql').read_text(encoding='utf-8'), re.M | re.I))
     check('.gitignore ignores root /compose.override.yaml without ignoring classroom overlay',
           run('git', '-C', str(repo), 'check-ignore', 'compose.override.yaml', check_rc=False).returncode == 0
           and run('git', '-C', str(repo), 'check-ignore', 'windows/classroom/overlay/compose.override.yaml', check_rc=False).returncode != 0)
     if shutil.which('docker') and run('docker', 'compose', 'version', check_rc=False).returncode == 0:
-        cfg = json.loads(run('docker', 'compose', '-f', str(repo / 'compose.yaml'),
-                             '--profile', 'frontend', '--profile', 'doc', 'config', '--format', 'json').stdout)
-        svcs = cfg['services']
+        # A copy, without the developer's .env: only compose.yaml and .env.example count.
+        proj = base / 'compose-proj'
+        copy_repo(proj)
+
+        def compose_config():
+            return json.loads(run('docker', 'compose', '-f', str(proj / 'compose.yaml'), '--profile', 'frontend',
+                                  '--profile', 'doc', 'config', '--format', 'json', env=clean_env()).stdout)['services']
+
+        svcs = compose_config()
+        shutil.copy2(proj / '.env.example', proj / '.env')
+        with_example = compose_config()
+        for label, services in (('compose.yaml', svcs), ('.env.example', with_example)):
+            published = {f'{name}:{p["published"]}': p.get('host_ip') for name, s in services.items() for p in s.get('ports', [])}
+            check(f'{label} publishes every port only on 127.0.0.1',
+                  published and set(published.values()) == {'127.0.0.1'}, published)
+        check('.env.example does not freeze the MariaDB and phpMyAdmin versions of compose.yaml',
+              not re.search(r'^(MARIADB_VERSION|PMA_VERSION)=', (repo / '.env.example').read_text(encoding='utf-8'), re.M))
+        # Docker creates a directory in place of a missing bind source. These are created by the scripts.
+        generated = {'www', 'angular', 'docker/angular/ssh-key.pub'}
+        sources = {os.path.relpath(v['source'], proj.resolve()) for s in svcs.values()
+                   for v in s.get('volumes', []) if v['type'] == 'bind'}
+        missing = {s for s in sources - generated if not (proj / s).exists()}
+        check('compose.yaml mounts only files that the repository has', not missing, missing)
         for name in ('backend', 'db', 'db-admin', 'frontend'):
             check(f'compose.yaml defines healthcheck on {name}', bool(svcs[name].get('healthcheck')), svcs[name])
         check('compose.yaml pins mariadb and phpmyadmin versions',
-              svcs['db']['image'] == 'mariadb:12.3' and svcs['db-admin']['image'] == 'phpmyadmin:5.2.3',
+              re.fullmatch(r'mariadb:\d+\.\d+(\.\d+)?', svcs['db']['image'])
+              and re.fullmatch(r'phpmyadmin:\d+\.\d+\.\d+', svcs['db-admin']['image']),
               (svcs['db']['image'], svcs['db-admin']['image']))
         check('compose.yaml and .env.example default DB_USER to ad and healthcheck provisions it',
               svcs['backend']['environment'].get('DB_USER') == 'ad'
@@ -688,6 +896,8 @@ args = sys.argv[1:]
 idx = args.index('laravel/laravel')
 target = pathlib.Path(args[idx + 1])
 target.mkdir(parents=True, exist_ok=True)
+if os.environ.get('DAW_STUB_COMPOSER_FAIL'):
+    sys.exit('curl error 28: timeout')
 (target / 'public').mkdir(exist_ok=True)
 (target / 'config').mkdir(exist_ok=True)
 (target / 'routes').mkdir(exist_ok=True)
@@ -706,7 +916,7 @@ env_text = (
 )
 (target / '.env').write_text(env_text, encoding='utf-8')
 (target / '.env.example').write_text(env_text, encoding='utf-8')
-(target / 'vite.config.js').write_text(
+(target / 'vite.config.js').write_text(os.environ.get('DAW_STUB_VITE') or
     "import { defineConfig } from 'vite';\n"
     "export default defineConfig({\n"
     "    plugins: [],\n"
@@ -737,6 +947,8 @@ with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
 
 args = sys.argv[1:]
 if len(args) >= 2 and args[0] == 'artisan':
+    if args[1] == os.environ.get('DAW_STUB_ARTISAN_FAIL'):
+        sys.exit('artisan: stub failure')
     if args[1] == 'install:api':
         pathlib.Path('routes/api.php').write_text("<?php\n", encoding='utf-8')
     elif args[1] == 'config:publish' and 'cors' in args:
@@ -751,6 +963,7 @@ if len(args) >= 2 and args[0] == 'artisan':
 import json, os, sys
 with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
     f.write(json.dumps(['npm'] + sys.argv[1:]) + '\n')
+sys.exit(int(os.environ.get('DAW_STUB_NPM_RC', '0')))
 ''', encoding='utf-8')
     (stub_bin / 'npm').chmod(0o755)
 
@@ -854,7 +1067,7 @@ with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
                       check_rc=False)
         check('laravel-new.sh rejects CSS download with mismatched SHA256',
               bad_sha.returncode != 0 and 'SHA256' in bad_sha.stderr
-              and not (work / 'U6/tamper/public/css/pico.min.css').exists(),
+              and not (work / 'U6/tamper').exists(),
               bad_sha.stderr)
 
         # 6. Bootstrap profile downloads verified CSS and enables Paginator::useBootstrapFive()
@@ -908,6 +1121,40 @@ with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
               and any(c[:3] == ['php', 'artisan', 'config:publish'] for c in api_calls)
               and any(c[:3] == ['php', 'artisan', 'migrate'] for c in api_calls),
               (api_env, cors, api_calls))
+
+        # 9. In the classroom Apache runs PHP as www-data: no file may keep the 600 of mktemp
+        unreadable = {str(p.relative_to(work)) for app in (tenda, bs_app, tw_app, api_app) for p in app.rglob('*')
+                      if p.is_file() and not p.stat().st_mode & stat.S_IROTH}
+        check('laravel-new.sh leaves every generated file readable by Apache', not unreadable, unreadable)
+
+        # 10. A failure halfway leaves nothing behind, so the same command can be repeated
+        for step, extra in (('composer', {'DAW_STUB_COMPOSER_FAIL': '1'}), ('install:api', {'DAW_STUB_ARTISAN_FAIL': 'install:api'})):
+            failed = run('bash', str(script), 'U7/retry', '--api', cwd=work, env=make_env(**extra), check_rc=False)
+            check(f'laravel-new.sh removes the incomplete project when {step} fails',
+                  failed.returncode != 0 and not (work / 'U7/retry').exists() and 'incompleto' in failed.stderr, failed.stderr)
+        run('bash', str(script), 'U7/retry', '--api', cwd=work, env=make_env())
+        check('laravel-new.sh can be repeated after a failure', (work / 'U7/retry/routes/api.php').is_file())
+
+        # 11. Migrations and npm can be repeated inside the project: it is kept, with a warning
+        soft = run('bash', str(script), 'U7/soft', '--api', cwd=work, env=make_env(DAW_STUB_ARTISAN_FAIL='migrate'))
+        npm = run('bash', str(script), 'U7/npm', '--css', 'tailwind', cwd=work, env=make_env(DAW_STUB_NPM_RC='1'))
+        check('laravel-new.sh keeps the project and says what to repeat when migrations or npm fail',
+              'php artisan migrate' in soft.stderr and (work / 'U7/soft/.env').is_file()
+              and 'npm install' in npm.stderr and (work / 'U7/npm/.env').is_file(),
+              (soft.stderr, npm.stderr))
+
+        # 12. A template that Laravel changed: the patch does not apply, and the student is told
+        odd = run('bash', str(script), 'U7/odd', '--css', 'tailwind', cwd=work,
+                  env=make_env(DAW_STUB_VITE='export default defineConfig(() => ({\n    plugins: [],\n}));\n'))
+        check('laravel-new.sh warns when it cannot patch vite.config.js',
+              'vite.config.js' in odd.stderr and "host: '0.0.0.0'" in odd.stderr, odd.stderr)
+
+        # 13. .env values are literal: backslashes, spaces, #, $ and quotes
+        password = 'a\\tb #1$x"'
+        run('bash', str(script), 'U7/secret', '--db', 'mariadb', cwd=work, env=make_env(DB_PASSWORD=password))
+        line = re.search(r'^DB_PASSWORD=(.*)$', (work / 'U7/secret/.env').read_text(encoding='utf-8'), re.M).group(1)
+        check('laravel-new.sh quotes special characters in .env values',
+              line == '"a\\\\tb #1\\$x\\""', line)
     finally:
         server.shutdown()
         server.server_close()
@@ -1061,9 +1308,26 @@ def test_prune_vscode_stale(base):
         encoding='utf-8',
     )
     (stub_bin / 'code').chmod(0o755)
+    # A copy with Docker stopped: neither the developer's containers nor their .env count, and
+    # the workspace has to come from the Compose files.
+    proj = base / 'daw-code-proj'
+    copy_repo(proj)
+    web = base / 'daw-code-html'
+    (web / '.devcontainer').mkdir(parents=True)
+    (web / '.devcontainer/devcontainer.json').write_text('{}', encoding='utf-8')
+    write_stub(stub_bin / 'docker', f'''import json, sys
+if 'config' not in sys.argv:
+    sys.exit('Cannot connect to the Docker daemon at unix:///var/run/docker.sock.')
+print(json.dumps({{'services': {{'backend': {{'volumes': [
+    {{'type': 'bind', 'source': {str(web)!r}, 'target': '/var/www/html'}}]}}}}}}))
+''')
+    daw = str(proj / 'scripts/daw.sh')
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
                PATH=f'{stub_bin}:{os.environ["PATH"]}', DAW_CODE_LOG=str(code_log))
-    run('bash', str(repo / 'scripts/daw.sh'), 'code', '--local', env=env)
+    web_root = run('bash', daw, 'web-root', env=env)
+    check('daw-web-root answers from the Compose files when Docker is stopped, without noise',
+          web_root.stdout == f'{web}\n' and web_root.stderr == '', (web_root.stdout, web_root.stderr))
+    run('bash', daw, 'code', '--local', env=env)
     cleaned = json.loads(default_storage.read_text(encoding='utf-8'))
     check('daw-code prunes stale DAW lastActiveWindow before launching VS Code',
           'lastActiveWindow' not in cleaned.get('windowsState', {})
@@ -1071,37 +1335,31 @@ def test_prune_vscode_stale(base):
           (cleaned, code_log.read_text(encoding='utf-8')))
 
     # 6. daw-code opens Dev Container by default, supports --local/--container and falls back without extension
-    web_root_res = run('bash', str(repo / 'scripts/daw.sh'), 'web-root', env=env, check_rc=False)
-    web_root = web_root_res.stdout.splitlines()[0].strip() if web_root_res.returncode == 0 and web_root_res.stdout.strip() else ''
-    expected_workspace = (
-        pathlib.Path(web_root)
-        if web_root and (pathlib.Path(web_root) / '.devcontainer' / 'devcontainer.json').is_file()
-        else repo
-    )
+    expected_workspace = web
     repo_uri = run('python3', str(helper), 'devcontainer-uri', str(repo)).stdout.strip()
     check('devcontainer-uri builds a valid Dev Container URI for the repository',
           repo_uri.startswith('vscode-remote://dev-container+') and repo_uri.endswith('/home/ad/daw'),
           repo_uri)
 
     ext_dir = home / '.vscode' / 'extensions'
-    r_fallback = run('bash', str(repo / 'scripts/daw.sh'), 'code', env=env)
+    r_fallback = run('bash', daw, 'code', env=env)
     fallback_args = code_log.read_text(encoding='utf-8').splitlines()
     check('daw-code warns and falls back to local when Dev Containers extension is missing',
           'Aviso:' in r_fallback.stderr and '--folder-uri' not in fallback_args
           and str(expected_workspace) in fallback_args,
           (r_fallback.stderr, fallback_args))
 
-    r_need_ext = run('bash', str(repo / 'scripts/daw.sh'), 'code', '--container', env=env, check_rc=False)
+    r_need_ext = run('bash', daw, 'code', '--container', env=env, check_rc=False)
     check('daw-code --container fails clearly when Dev Containers extension is missing',
           r_need_ext.returncode == 1 and 'ms-vscode-remote.remote-containers' in r_need_ext.stderr,
           (r_need_ext.returncode, r_need_ext.stderr))
 
-    r_conflict = run('bash', str(repo / 'scripts/daw.sh'), 'code', '--local', '--container', env=env, check_rc=False)
+    r_conflict = run('bash', daw, 'code', '--local', '--container', env=env, check_rc=False)
     check('daw-code rejects conflicting --local and --container flags',
           r_conflict.returncode == 2, (r_conflict.returncode, r_conflict.stderr))
 
     (ext_dir / 'ms-vscode-remote.remote-containers-0.440.0').mkdir(parents=True)
-    r_dc = run('bash', str(repo / 'scripts/daw.sh'), 'code', env=env)
+    r_dc = run('bash', daw, 'code', env=env)
     dc_args = code_log.read_text(encoding='utf-8').splitlines()
     uri_idx = dc_args.index('--folder-uri') + 1 if '--folder-uri' in dc_args else -1
     dc_uri = dc_args[uri_idx] if 0 <= uri_idx < len(dc_args) else ''
@@ -1111,27 +1369,46 @@ def test_prune_vscode_stale(base):
           and dc_uri.startswith('vscode-remote://dev-container+'),
           (r_dc.stderr, dc_args, expected_uri))
 
-    r_alias = run('bash', str(repo / 'scripts/daw.sh'), 'code', '--container', env=env)
+    r_alias = run('bash', daw, 'code', '--container', env=env)
     alias_args = code_log.read_text(encoding='utf-8').splitlines()
     check('daw-code --container acts as an explicit alias for Dev Container launch',
           r_alias.stderr == '' and expected_uri in alias_args, (r_alias.stderr, alias_args))
 
-    r_local = run('bash', str(repo / 'scripts/daw.sh'), 'code', '--local', env=env)
+    r_local = run('bash', daw, 'code', '--local', env=env)
     local_args = code_log.read_text(encoding='utf-8').splitlines()
     check('daw-code --local opens local folder even when Dev Containers extension is installed',
           r_local.stderr == '' and '--folder-uri' not in local_args and str(expected_workspace) in local_args,
           (r_local.stderr, local_args))
 
 
-with tempfile.TemporaryDirectory(prefix='daw-linux-tests-') as tmp:
-    base = pathlib.Path(tmp)
-    test_list_commands()
-    test_install_daw_commands(base)
-    test_setup_angular(base)
-    test_install_linux(base)
-    test_doc_fallback_and_pinned_aliases(base)
-    test_helpers_and_keepalive(base)
-    test_compose_and_dockerfile()
-    test_laravel_new(base)
-    test_prune_vscode_stale(base)
-print(f'ALL {count} LINUX TESTS PASSED')
+def run_one(name):
+    """Run a test function in its own directory. Returns its output and whether it passed."""
+    r = subprocess.run([sys.executable, __file__, '--one', name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return name, r.stdout, r.returncode == 0
+
+
+def main(args):
+    tests = [name for name, f in globals().items() if name.startswith('test_') and callable(f)]
+    if args[:1] == ['--one']:
+        with tempfile.TemporaryDirectory(prefix='daw-linux-tests-') as tmp:
+            globals()[args[1]](pathlib.Path(tmp))
+        return
+    selected = [name for name in tests if not args or any(word in name for word in args)]
+    if not selected:
+        sys.exit('No test matches: ' + ' '.join(args))
+    # The functions share nothing: they run at the same time, and a failure hides no other.
+    failed, passed = [], 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+        for name, output, ok in pool.map(run_one, selected):
+            print(output, end='', flush=True)
+            passed += len(re.findall(r'^PASS ', output, re.M))
+            if not ok:
+                failed.append(name)
+                print(f'FAIL {name}', flush=True)
+    if failed:
+        sys.exit(f'{len(failed)} of {len(selected)} test functions failed: {", ".join(failed)}')
+    print(f'ALL {passed} LINUX TESTS PASSED')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

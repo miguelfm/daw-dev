@@ -1,12 +1,18 @@
 name: Classroom scripts
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   windows-powershell51:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Windows PowerShell 5.1
@@ -14,47 +20,47 @@ jobs:
         run: ./tests/classroom.ps1
   windows-powershell7:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: PowerShell 7 Windows
         shell: pwsh
         run: ./tests/classroom.ps1
+  # Todas as suites que non precisan Docker, á vez: o rexistro amosa as que fallan, non só a primeira.
   linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: PowerShell regression tests
-        shell: pwsh
-        run: ./tests/classroom.ps1
-      - name: Shell script lint (shellcheck) and Python syntax check
-        run: |
-          shellcheck -S warning scripts/*.sh docker/angular/entrypoint.sh docker/mariadb/healthcheck.sh windows/classroom/setup-model.sh tests/classroom/db-persistence.sh
-          python3 -m py_compile scripts/daw_helpers.py tests/*.py
-      - name: Linux scripts, SSH sync, doc fallback and Compose tests
-        run: python3 tests/linux.py
-      - name: Actual project overlay in isolated fixtures
-        run: python3 tests/overlay.py
-      - name: Actual web root backup and restore in isolated fixtures
-        run: python3 tests/webroot.py
-      - name: Actual VS Code Server install in isolated fixtures
-        run: python3 tests/codeserver.py
-      - name: Actual project move from ~/workspace to ~/daw in isolated fixtures
-        run: python3 tests/projectmove.py
+      - name: All suites
+        run: ./tests/run.sh
+  # daw-start and Dev Containers on one web container, with real Docker.
+  devcontainer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
       - name: Dev Containers CLI
         run: |
-          node --version
           npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/devcontainers" @devcontainers/cli@0.91.0
           echo "DEVCONTAINER_BIN=$RUNNER_TEMP/devcontainers/node_modules/.bin/devcontainer" >> "$GITHUB_ENV"
-      - name: daw-start and Dev Containers on one web container, with real Docker
+      - name: Pull the images, with retries
+        shell: bash
+        run: docker compose config --images | xargs ./tests/pull-images.sh
+      - name: daw-start and Dev Containers
         run: |
           "$DEVCONTAINER_BIN" --version
           docker compose version
-          python3 tests/devcontainer.py
+          ./tests/run.sh devcontainer
+  # The host scripts must work with the Bash 3.2 and the BSD tools of macOS.
   macos-apple-silicon:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Python syntax check and macOS (Apple Silicon) script tests
+      - name: Syntax with the Bash of macOS
         run: |
-          python3 -m py_compile scripts/daw_helpers.py tests/*.py
-          python3 tests/linux.py
+          /bin/bash --version | head -n 1
+          for script in scripts/*.sh tests/*.sh; do /bin/bash -n "$script"; done
+      - name: macOS (Apple Silicon) script tests
+        run: /bin/bash tests/run.sh linux

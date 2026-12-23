@@ -522,7 +522,8 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
 ├── docs/                     # guías de Windows 11 + WSL2 (administración e alumnado)
 ├── windows/                  # comandos daw-* de Windows e instalación de WSL2
 │   └── classroom/            # despregamento na aula (paquete, WinRM, ficheiros do proxecto)
-├── .github/workflows/ci.yml  # probas e publicación das imaxes en ghcr.io
+├── tests/                    # probas dos scripts (./tests/run.sh)
+├── .github/workflows/        # ci.yml: imaxes e a súa publicación en ghcr.io; classroom.yml: probas dos scripts
 ├── .vscode/                  # launch.json (Xdebug) e extensións recomendadas
 └── .devcontainer/            # configuración opcional de Dev Container
 ```
@@ -532,11 +533,11 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
 ## Notas para o profesorado
 
 - **Imaxe:** `php:8.6-apache` en Debian 13. As extensións instálanse con
-  [`install-php-extensions`](https://github.com/mlocati/docker-php-extension-installer), que limpa as dependencias de compilación.
+  [`install-php-extensions`](https://github.com/mlocati/install-php-extensions), que limpa as dependencias de compilación.
   Hai `bcmath`, `mbstring`, `pdo_mysql`, `mysqli`, `intl`, `zip`, `gd` e Xdebug `3.6.0alpha1`, ademais de Composer 2. Xdebug compílase desde a etiqueta da versión preliminar en GitHub. `mbstring` instálase á parte porque a imaxe oficial de PHP 8.6 xa non a compila, como facía a 8.5.
 - **Base de datos e phpMyAdmin:** MariaDB en vez de MySQL. Ocupa menos (imaxe de ~340 MB fronte a ~810 MB, ~125 MB de RAM fronte a ~435 MB),
   e para o que se ve no módulo o comportamento é o mesmo: o DSN segue sendo `mysql:`, e `mysqli`, PDO e phpMyAdmin funcionan igual.
-  As versións de MariaDB (`MARIADB_VERSION=12.3`), phpMyAdmin (`PMA_VERSION=5.2.3`) e `mlocati/php-extension-installer` están fixadas para construcións reproducibles e actualízanse vía Dependabot (`.github/dependabot.yml`).
+  Todas as versións están fixadas, para que as construcións sexan reproducibles. Dependabot propón as das imaxes dos `Dockerfile` (Node.js e `install-php-extensions`); as de MariaDB e phpMyAdmin súbense á man en `compose.yaml`. `MARIADB_VERSION` e `PMA_VERSION` só van no `.env` para usar outra versión: se están, xa non segue as do proxecto.
   Nun modelo da aula que aínda teña as etiquetas locais `mariadb:lts` (12.3.x) ou `phpmyadmin:latest` (5.2.3), `daw.sh` engade automaticamente o alias fixado sen precisar rede.
 - **Outra versión de PHP:** `PHP_VERSION=8.4` no `.env` e `docker compose up -d`. Como esa versión non está publicada,
   Compose constrúea co `Dockerfile`. Cada versión ten a súa etiqueta, así que se poden ter varias á vez.
@@ -547,14 +548,17 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
   `ghcr.io/miguelfm/daw-php:8.6` e `ghcr.io/miguelfm/daw-angular:22` en multiarquitectura (`linux/amd64` e `linux/arm64` para Apple Silicon), públicas e sen login. Para os
   paquetes e proxectos anteriores publica tamén os nomes de antes (`dwcs-php:8.6-ad`, `daw-dev:8.6-ad` e
   `dwcc-angular:22`). Nun fork, os paquetes novos de GHCR poden nacer privados: comproba a súa
-  visibilidade. Tamén a reconstrúe cada luns para incorporar as actualizacións
+  visibilidade. Tamén as reconstrúe cada luns, sen caché, para incorporar as actualizacións
   de seguridade de PHP e Debian.
   O alumnado descarga as imaxes en vez de compilalas: aforra minutos e evita fallos de rede no build.
   As imaxes publicadas usan o UID 1000.
 - **Usar o teu propio repositorio:** fai un fork. O CI publica as imaxes en `ghcr.io/<o-teu-usuario>/daw-php`.
   Pon `DAW_PHP_IMAGE=ghcr.io/<o-teu-usuario>/daw-php` no `.env` (antes `DAW_DEV_IMAGE`), e cambia a URL en
   [docs/wsl2-alumnado.md](docs/wsl2-alumnado.md).
-- **Credenciais:** son de exemplo e só para desenvolvemento local. Non hai que expoñer estes portos fóra do equipo.
+- **Credenciais e portos:** as credenciais son de exemplo e públicas, así que os portos só atenden no propio equipo (`127.0.0.1`).
+  Para abrir un á rede, por exemplo para probar desde un móbil, pon a interface no `.env`: `WEB_PORT=0.0.0.0:80`.
+- **Mantemento:** a [guía de arquitectura](docs/arquitectura.md) explica as pezas do proxecto, onde se define cada
+  cousa, como se engade unha orde e como se executan as probas (`./tests/run.sh`).
 
 ## Scripts de aula
 
