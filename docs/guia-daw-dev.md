@@ -136,6 +136,7 @@ As ordes `daw-*` son iguais en Linux (Bash, Zsh ou Fish) e en Windows
 | `daw-code` | Abre o proxecto directamente no Dev Container de VS Code (en Windows tamén `-Wsl` e `-Local`; en Linux/macOS `--local`) |
 | `daw-code-frontend` | Abre os proxectos de Angular (DWCC) en VS Code, dentro do seu contedor |
 | `daw-code-pfc` | Crea e abre o proxecto de fin de ciclo, con Laravel e Angular na mesma xanela |
+| `daw-remove-pfc` | Borra o proxecto de fin de ciclo. Antes di o que vai borrar e pide confirmación |
 | `daw-web-root` | Amosa a ruta da raíz web (en Windows, `-Open` ábrea no Explorador) |
 | `daw-shell` | Abre a terminal do contedor de Apache e PHP como `ad` |
 | `daw-laravel-new` | Crea un proxecto Laravel (`--css`, `--db`, `--api`) na raíz web |

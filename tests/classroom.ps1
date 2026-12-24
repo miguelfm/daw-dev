@@ -1231,7 +1231,7 @@ foreach(`$n in `$Number){
         Assert ($compose.Count -eq 1 -and $compose[0].Value -match '--profile angular up .* angular$') (($compose|ForEach-Object Value) -join ' | ')
         $install=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/install-daw-commands.ps1'))
         Assert ($install.Contains("'daw-start-frontend' = 'start-frontend'") -and $install.Contains("'daw-start-angular' = 'start-frontend'"))
-        Assert ($install.Contains("'daw-code-frontend' = 'code-frontend'") -and $install.Contains("'daw-code-angular' = 'code-frontend'") -and $install.Contains("'daw-code-pfc' = 'code-pfc'"))
+        Assert ($install.Contains("'daw-code-frontend' = 'code-frontend'") -and $install.Contains("'daw-code-angular' = 'code-frontend'") -and $install.Contains("'daw-code-pfc' = 'code-pfc'") -and $install.Contains("'daw-remove-pfc' = 'remove-pfc'"))
     }
     Test 'the MariaDB health check changes the previous default password and reaches the classroom' {
         $compose=[IO.File]::ReadAllText((Join-Path $script:Repo 'compose.yaml'))
@@ -1725,7 +1725,8 @@ foreach(`$n in `$Number){
                 $null=$wslCalls.Add($joined)
                 $global:LASTEXITCODE=0
                 if($joined -match '-l -q --running'){ return @('linux') }
-                if($joined -match 'prepare-pfc (\S+)$'){ $global:LASTEXITCODE=$pfcStatus; if(-not $pfcStatus){ return "/home/ad/html/$($Matches[1])" }; return }
+                # Without a name, daw.sh opens the only project or asks for a name.
+                if($joined -match 'prepare-pfc(?: (\S+))?$'){ $name=if($Matches[1]){$Matches[1]}else{'escollido'}; $global:LASTEXITCODE=$pfcStatus; if(-not $pfcStatus){ return "/home/ad/html/$name" }; return }
                 if($joined -match 'cat .*/html/(\S+)/\.devcontainer/devcontainer\.json$'){ return @('{','  // comment',"  ""workspaceFolder"": ""/home/ad/html/$($Matches[1])""",'}') }
             }
             function Start-Process {
@@ -1734,8 +1735,8 @@ foreach(`$n in `$Number){
             }
             $index={param($text) for($n=0;$n -lt $wslCalls.Count;$n++){if($wslCalls[$n].Contains($text)){return $n}};return -1}
 
-            # 1. The project named pfc, or the one the student names.
-            foreach($case in @{Extra=@();Name='pfc'},@{Extra=@('tenda');Name='tenda'}){
+            # 1. The project that daw.sh chooses, or the one the student names.
+            foreach($case in @{Extra=@();Name='escollido';Sent=''},@{Extra=@('tenda');Name='tenda';Sent=' tenda'}){
                 $wslCalls.Clear(); $codeStarts.Clear()
                 $extra=$case.Extra;$name=$case.Name
                 $null=& $dawPath -Action code-pfc -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad @extra
@@ -1743,13 +1744,13 @@ foreach(`$n in `$Number){
                 $hex=$Matches[1]
                 $payload=[Text.Encoding]::UTF8.GetString([byte[]]@(for($i=0;$i -lt $hex.Length;$i+=2){[Convert]::ToByte($hex.Substring($i,2),16)}))|ConvertFrom-Json
                 Assert ($payload.hostPath -ceq "\\wsl.localhost\linux\home\ad\html\$name" -and $payload.configFile.path -ceq "/home/ad/html/$name/.devcontainer/devcontainer.json") ($payload|ConvertTo-Json -Compress)
-                $docker=& $index 'docker info';$create=& $index "scripts/daw.sh prepare-pfc $name";$prepare=& $index 'scripts/daw.sh prepare-devcontainer pfc'
+                $docker=& $index 'docker info';$create=$wslCalls.IndexOf(@($wslCalls|Where-Object { $_.EndsWith("scripts/daw.sh prepare-pfc$($case.Sent)") })[0]);$prepare=& $index 'scripts/daw.sh prepare-devcontainer pfc'
                 Assert ($docker -ge 0 -and $docker -lt $create -and $create -lt $prepare) ($wslCalls|Out-String)
             }
             # 2. Without the container, the same folder.
             $codeStarts.Clear()
             $null=& $dawPath -Action code-pfc -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad -Local
-            Assert ($codeStarts[0].ArgumentList[0] -ceq '"\\wsl.localhost\linux\home\ad\html\pfc"') ($codeStarts|ConvertTo-Json -Depth 4)
+            Assert ($codeStarts[0].ArgumentList[0] -ceq '"\\wsl.localhost\linux\home\ad\html\escollido"') ($codeStarts|ConvertTo-Json -Depth 4)
             # 3. If WSL could not prepare it, nothing opens and the error code gets out.
             $codeStarts.Clear();$pfcStatus=1
             $null=& $dawPath -Action code-pfc -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad
@@ -1763,6 +1764,30 @@ foreach(`$n in `$Number){
             foreach($k in $saved.Keys){
                 if($null -eq $saved[$k]){Remove-Item "env:$k" -ErrorAction SilentlyContinue}else{Set-Item "env:$k" $saved[$k]}
             }
+        }
+    }
+    Test 'daw-remove-pfc runs in WSL with its console, and its exit code gets out' {
+        $dawPath=Join-Path $script:Repo 'windows/daw.ps1'
+        $savedRepair=$env:DAW_SKIP_LAUNCHER_REPAIR
+        try{
+            $env:DAW_SKIP_LAUNCHER_REPAIR='1'
+            $calls=[Collections.ArrayList]::new()
+            function wsl.exe {
+                $joined=$args -join ' ';$null=$calls.Add($joined)
+                $global:LASTEXITCODE=if($joined.Contains('remove-pfc')){1}else{0}
+                if($joined.Contains('remove-pfc')){'Non se borrou nada.'}
+            }
+            function Start-Process {$null=$calls.Add('window')}
+            foreach($name in '','tenda'){
+                $calls.Clear()
+                $extra=@($name|Where-Object { $_ })
+                $out=& $dawPath -Action remove-pfc -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad @extra
+                Assert ($LASTEXITCODE -eq 1 -and $out -contains 'Non se borrou nada.') "Exit $LASTEXITCODE`: $out"
+                Assert ($calls[-1].EndsWith("bash scripts/daw.sh remove-pfc $name".TrimEnd()) -and @($calls -match 'docker info').Count -eq 1 -and $calls -notcontains 'window') ($calls|Out-String)
+            }
+        }finally{
+            if($null -eq $savedRepair){Remove-Item env:DAW_SKIP_LAUNCHER_REPAIR -ErrorAction SilentlyContinue}else{$env:DAW_SKIP_LAUNCHER_REPAIR=$savedRepair}
+            $global:LASTEXITCODE=0
         }
     }
     Test 'daw-start and daw-code do not open an outdated classroom account' {
@@ -1792,7 +1817,7 @@ foreach(`$n in `$Number){
                 $out=@(& $dawPath -Action $args[0] -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad @more 3>&1 6>&1)
                 [pscustomobject]@{Exit=$LASTEXITCODE;Text=$out -join "`n";Calls=@($calls);Opened=[bool](@($calls) -match 'daw\.sh|^window')}
             }
-            $starts='start','start-all','start-db','start-doc','start-frontend','start-angular','code','code-frontend','code-angular','code-pfc','laravel-new'
+            $starts='start','start-all','start-db','start-doc','start-frontend','start-angular','code','code-frontend','code-angular','code-pfc','laravel-new','remove-pfc'
             foreach($action in 'start','code'){
                 $r=& $run $action
                 Assert ($r.Exit -eq 0 -and $r.Opened -and $r.Text -notmatch 'daw-activate') "Up to date, $action`: $($r|ConvertTo-Json)"

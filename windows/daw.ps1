@@ -361,16 +361,16 @@ if ($env:USERPROFILE -and -not $env:DAW_SKIP_LAUNCHER_REPAIR -and (Test-Path -Li
     catch { Write-Warning "Could not restore the missing daw-* launchers: $($_.Exception.Message)" }
 }
 
-# As ordes que arrancan ou abren a contorna. As demais (parar, ver o estado, abrir os ficheiros...)
-# funcionan sempre: fan falta para gardar o traballo antes de activar.
-if (-not $Force -and $Action -match '^(start|code|laravel-new)' -and -not ($Action -eq 'laravel-new' -and @($extraArgs) -match '^(-h|--help)$') -and -not (Test-DawAccountCurrent)) { exit 1 }
+# As ordes que arrancan ou abren a contorna, ou que borran un proxecto. As demais (parar, ver o
+# estado, abrir os ficheiros...) funcionan sempre: fan falta para gardar o traballo antes de activar.
+if (-not $Force -and $Action -match '^(start|code|laravel-new|remove)' -and -not ($Action -eq 'laravel-new' -and @($extraArgs) -match '^(-h|--help)$') -and -not (Test-DawAccountCurrent)) { exit 1 }
 
 $dawAction = $null
 switch ($Action.ToLowerInvariant()) {
     { $_ -in 'help', '--help' } {
         Write-Output 'Usage: daw-start | daw-start-all | daw-start-db | daw-start-frontend | daw-start-doc'
         Write-Output '       daw-stop | daw-stop-all | daw-stop-doc | daw-status | daw-logs'
-        Write-Output '       daw-code | daw-code-frontend | daw-code-pfc [name]'
+        Write-Output '       daw-code | daw-code-frontend | daw-code-pfc [name] | daw-remove-pfc [name]'
         Write-Output '       daw-shell | daw-wsl-shell | daw-laravel-new | daw-web-root [-Open] | daw-activate | daw-help'
         Write-Output '  daw-activate: install or update the classroom setup from its deployed package.'
         Write-Output '                -Reinstall replaces a distribution from another package and deletes all its files.'
@@ -399,8 +399,10 @@ switch ($Action.ToLowerInvariant()) {
         Write-Output '                     Also accepts -Wsl and -Local.'
         Write-Output '  daw-code-angular: alias for daw-code-frontend.'
         Write-Output '  daw-code-pfc [name]: open the final project, with Laravel and Angular in one window.'
-        Write-Output '                     The first time it creates the project in the web root (pfc by default).'
+        Write-Output '                     If there is none, it asks for a name and creates it in the web root.'
         Write-Output '                     Also accepts -Wsl and -Local.'
+        Write-Output '  daw-remove-pfc [name]: delete a final project: its folder, database and container.'
+        Write-Output '                     It shows what it will delete and asks for confirmation.'
         Write-Output '  daw-web-root: show the Windows and WSL paths to the Apache web root.'
         Write-Output '                Add -Open to open the Windows path in File Explorer.'
         Write-Output '  daw-www: show only the Windows path (also accepts -Open).'
@@ -459,12 +461,13 @@ switch ($Action.ToLowerInvariant()) {
             }
             Wait-DawDocker
             # Crea o proxecto a primeira vez, ou instala o que lle falta a un clonado. A ruta vén pola
-            # saída normal; as mensaxes, pola de erros, vense na consola segundo saen.
-            $pfcName = if ($extraArgs.Count) { [string]$extraArgs[0] } else { 'pfc' }
+            # saída normal; as mensaxes, e a pregunta do nome dun proxecto novo, pola de erros: vense na
+            # consola segundo saen.
+            $pfcName = @($extraArgs | Select-Object -First 1)
             $previousEncoding = [Console]::OutputEncoding
             try {
                 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-                $prepared = @(& wsl.exe @wslArgs --cd $ProjectPath --exec bash scripts/daw.sh prepare-pfc $pfcName)
+                $prepared = @(& wsl.exe @wslArgs --cd $ProjectPath --exec bash scripts/daw.sh prepare-pfc @pfcName)
                 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                 $workspacePath = ([string]$prepared[-1]).Trim()
                 if (-not $ProjectPath.StartsWith('/')) {
@@ -573,7 +576,7 @@ switch ($Action.ToLowerInvariant()) {
     }
     # Compose vai sempre por scripts/daw.sh do proxecto. Este script non nomea servizos, así que
     # vale tamén cun proxecto doutra versión, por exemplo antes ou despois dun UpdateProject.
-    { $_ -in 'start', 'start-all', 'start-db', 'start-doc', 'stop', 'stop-all', 'stop-doc', 'status', 'logs' } { $dawAction = $_ }
+    { $_ -in 'start', 'start-all', 'start-db', 'start-doc', 'stop', 'stop-all', 'stop-doc', 'status', 'logs', 'remove-pfc' } { $dawAction = $_ }
     { $_ -in 'start-frontend', 'start-angular' } { $dawAction = 'start-frontend' }
     'shell' { $dawAction = 'web-shell' }
     'laravel-new' { $dawAction = 'laravel-new' }

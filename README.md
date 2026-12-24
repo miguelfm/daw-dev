@@ -253,7 +253,8 @@ terminal para cargar os nomes actualizados.
 | `daw-web-root` | Amosa a ruta nativa en Linux e macOS. En Windows con WSL amosa a ruta do Explorador seguida da de Debian. |
 | `daw-code` | Abre directamente o Dev Container do backend en VS Code (`~/html` na aula). Acepta `-Wsl` e `-Local` en Windows, ou `--local` en Linux/macOS (`-Container`/`--container` é alias). |
 | `daw-code-frontend` | Abre os proxectos de Angular en VS Code, no Dev Container do frontend. Ten as mesmas opcións ca `daw-code`; `daw-code-angular` é alias. |
-| `daw-code-pfc [nome]` | Abre en VS Code o proxecto de fin de ciclo (`pfc`, se non se indica outro nome), con Laravel e Angular. A primeira vez créao na raíz web. Ten as mesmas opcións ca `daw-code`. |
+| `daw-code-pfc [nome]` | Abre en VS Code o proxecto de fin de ciclo, con Laravel e Angular. Se non hai ningún, pregunta o nome e créao na raíz web; se hai varios, indica cal. Ten as mesmas opcións ca `daw-code`. |
+| `daw-remove-pfc [nome]` | Borra o proxecto de fin de ciclo: o cartafol, a base de datos e o contedor. Antes di o que vai borrar, avisa do código que non está en GitHub e pide confirmación. |
 | `daw-help` | Mostra os comandos dispoñibles. |
 
 `daw-start` usa [`--no-deps`](https://docs.docker.com/reference/cli/docker/compose/up/) porque `backend` ten
@@ -505,6 +506,9 @@ abertas á vez, e pechar unha para só o seu contedor.
   outro contido ábrese sen tocalo.
 - **Definición.** `<nome>/.devcontainer/` ten as rutas deste equipo. Xéraa `daw-code-pfc` cada vez, desde
   `scripts/pfc/devcontainer.json`, e non vai en Git. Se pos a túa propia definición, respéctaa.
+- **Borrado.** `daw-remove-pfc` borra o que creou `daw-code-pfc`: o cartafol, a base de datos co seu permiso, o
+  contedor coa súa imaxe e o volume que VS Code crea para cada proxecto. O volume `pfc_home` é de todos os
+  proxectos: vaise co último. Só recoñece os cartafoles con Laravel en `backend/` e Angular en `frontend/`.
 - **Portos.** `compose.yaml` non publica ningún: VS Code reenvía o 4200 e o 8000. O servidor de Angular pásalle a
   Laravel `/api`, `/sanctum` e `/storage` (`frontend/proxy.conf.json`), así que non fai falta CORS.
 - **Xdebug** conecta a `localhost`, dentro do contedor.

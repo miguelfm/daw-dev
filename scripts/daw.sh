@@ -158,7 +158,7 @@ rename_old_images() {
 }
 
 # Fonte única da lista de ordes daw-* (sen táboas asociativas, compatible con Bash 3.2 de macOS).
-LINUX_COMMANDS='daw daw-start daw-start-all daw-start-db daw-start-frontend daw-start-angular daw-start-doc daw-code daw-code-frontend daw-code-angular daw-code-pfc daw-web-root daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-shell daw-shell daw-laravel-new daw-publicar daw-help'
+LINUX_COMMANDS='daw daw-start daw-start-all daw-start-db daw-start-frontend daw-start-angular daw-start-doc daw-code daw-code-frontend daw-code-angular daw-code-pfc daw-remove-pfc daw-web-root daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-shell daw-shell daw-laravel-new daw-publicar daw-help'
 MODEL_COMMANDS='daw daw-start daw-start-all daw-start-db daw-start-doc daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-root daw-web-shell daw-shell daw-laravel-new daw-help'
 
 list_commands() {
@@ -223,13 +223,69 @@ wait_docker() {
     return 1
 }
 
-# --- daw-code-pfc: o proxecto de fin de ciclo ---
+# --- daw-code-pfc e daw-remove-pfc: o proxecto de fin de ciclo ---
 # Vai en <raíz web>/<nome>, cun só repositorio: Laravel en backend/ e Angular en frontend/.
 
 # Con LC_ALL=C: noutras linguas, [a-z] vale tamén para o ñ e as letras con acento.
 pfc_valid_name() {
     local LC_ALL=C
     [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$ ]]
+}
+
+pfc_check_name() {
+    pfc_valid_name "$1" && return
+    echo "Erro: nome de proxecto non válido: $1 (só letras sen acento, díxitos, - e _)." >&2
+    return 2
+}
+
+# O cartafol do equipo onde van os proxectos.
+pfc_web_root() {
+    command -v python3 >/dev/null || { echo 'Erro: o proxecto de fin de ciclo require Python 3.' >&2; return 1; }
+    wait_docker || { echo 'Erro: Docker non responde.' >&2; return 1; }
+    python3 "$SCRIPT_DIR/daw_helpers.py" service-mount pfc /home/ad/html "$PROJECT_DIR" \
+        "${COMPOSE_ARGS[@]}" --profile pfc
+}
+
+# Os proxectos que hai no cartafol $1, un por liña.
+pfc_projects() {
+    local dir
+    for dir in "$1"/*; do
+        if [[ -f $dir/backend/artisan && -f $dir/frontend/angular.json ]] && pfc_valid_name "${dir##*/}"; then
+            printf '%s\n' "${dir##*/}"
+        fi
+    done
+}
+
+# O proxecto de que fala a orde $2 cando non leva nome: o único que hai no cartafol $1, ou ningún.
+pfc_only_project() {
+    local projects
+    projects=$(pfc_projects "$1")
+    if [[ $projects == *$'\n'* ]]; then
+        echo "Hai varios proxectos en $1. Indica cal:" >&2
+        sed "s/^/  $2 /" <<< "$projects" >&2
+        return 2
+    fi
+    printf '%s' "$projects"
+}
+
+# Como chamarlle a un proxecto novo. Sen un terminal onde preguntalo, pfc.
+pfc_ask_name() {
+    local name=
+    while [[ -t 0 ]]; do
+        read -r -p 'Nome do proxecto novo (Intro para «pfc»): ' name || { echo >&2; return 1; }
+        [[ -n $name ]] || break
+        ! pfc_check_name "$name" || break
+    done
+    printf '%s' "${name:-pfc}"
+}
+
+# O prefixo evita usar a base de datos dun exercicio de clase co mesmo nome.
+pfc_database_name() {
+    if [[ $1 == pfc ]]; then
+        echo pfc
+    else
+        echo "pfc_$(LC_ALL=C tr 'A-Z-' 'a-z_' <<< "$1")"
+    fi
 }
 
 # A imaxe de PHP trae Angular CLI desde o 24-12-2026: NG_CLI_ANALYTICS di se a deste equipo é das novas.
@@ -257,7 +313,8 @@ pfc_image() {
     fi
 }
 
-# Crea a base de datos do proxecto cando MariaDB atende: nun volume novo tarda uns segundos.
+# Crea a base de datos $1 do proxecto ou, con $2 = drop, bórraa, cando MariaDB atende: nun volume novo
+# tarda uns segundos.
 pfc_database() {
     local out='' i
     if ! docker compose "${COMPOSE_ARGS[@]}" up -d db >&2; then
@@ -265,11 +322,15 @@ pfc_database() {
         return 1
     fi
     for ((i = 0; i < 120; i++)); do
-        out=$(docker compose "${COMPOSE_ARGS[@]}" exec -T db sh -s "$1" < "$SCRIPT_DIR/pfc/database.sh" 2>&1) && return 0
+        out=$(docker compose "${COMPOSE_ARGS[@]}" exec -T db sh -s "$@" < "$SCRIPT_DIR/pfc/database.sh" 2>&1) && return 0
         # Nun volume anterior ao 24-11-2026, o contrasinal cámbiao antes docker/mariadb/healthcheck.sh.
         [[ $i -lt 20 || $out != *'Access denied'* ]] || break
         sleep 0.5
     done
+    if [[ ${2:-} == drop ]]; then
+        echo "Erro: non se borrou nada, porque non se puido borrar a base de datos $1: ${out##*$'\n'}" >&2
+        return 1
+    fi
     echo "Aviso: non se puido crear a base de datos $1: ${out##*$'\n'}" >&2
 }
 
@@ -277,18 +338,16 @@ pfc_database() {
 # instala o que non se garda en Git. As mensaxes van á saída de erros: daw.ps1 le a ruta na normal.
 PFC_WORKSPACE='' PFC_TMP=''
 prepare_pfc() {
-    local name=${1:-pfc} web database=pfc
-    if ! pfc_valid_name "$name"; then
-        echo "Erro: nome de proxecto non válido: $name (só letras sen acento, díxitos, - e _)." >&2
-        return 2
+    local name=${1:-} web database
+    [[ -z $name ]] || pfc_check_name "$name" || return 2
+    web=$(pfc_web_root) || return 1
+    if [[ -z $name ]]; then
+        name=$(pfc_only_project "$web" daw-code-pfc) || return 2
+        [[ -n $name ]] || name=$(pfc_ask_name) || return 1
     fi
-    command -v python3 >/dev/null || { echo 'Erro: daw-code-pfc require Python 3.' >&2; return 1; }
-    wait_docker || { echo 'Erro: Docker non responde.' >&2; return 1; }
+    echo "Proxecto $name: $web/$name" >&2
     { migrar_env; remove_old_services; rename_old_images; } >&2
-    web=$(python3 "$SCRIPT_DIR/daw_helpers.py" service-mount pfc /home/ad/html "$PROJECT_DIR" \
-        "${COMPOSE_ARGS[@]}" --profile pfc) || return 1
-    # O prefixo evita usar a base de datos dun exercicio de clase co mesmo nome.
-    [[ $name == pfc ]] || database=pfc_$(LC_ALL=C tr 'A-Z-' 'a-z_' <<< "$name")
+    database=$(pfc_database_name "$name")
     pfc_database "$database" || return 1
     if [[ ! -f $web/$name/backend/vendor/autoload.php || ! -e $web/$name/backend/.env
         || ! -e $web/$name/frontend/node_modules/.package-lock.json ]]; then
@@ -311,11 +370,104 @@ prepare_pfc() {
     PFC_WORKSPACE=$web/$name
 }
 
+# Di se o código do cartafol $1 está gardado noutro sitio.
+pfc_git_state() {
+    local git=(git -C "$1") files commits stashes
+    # Sen o seu propio .git, Git miraría o repositorio onde estea a raíz web.
+    if [[ ! -e $1/.git ]] || ! "${git[@]}" rev-parse --git-dir >/dev/null 2>&1; then
+        echo 'Non se puido comprobar con Git se o código está gardado noutro sitio.'
+        return
+    fi
+    if [[ -z $("${git[@]}" rev-list -n 1 --all) ]]; then
+        echo 'Git: non hai ningún commit. O código só está neste equipo.'
+        return
+    fi
+    files=$("${git[@]}" status --porcelain | wc -l)
+    commits=$("${git[@]}" rev-list --count --exclude=refs/stash --all --not --remotes)
+    stashes=$("${git[@]}" stash list | wc -l)
+    if ((files + commits + stashes == 0)); then
+        echo 'Git: todo o código está subido.'
+        return
+    fi
+    ((files == 0)) || echo "Git: ficheiros con cambios sen commit: $((files))"
+    ((commits == 0)) || echo "Git: commits sen subir: $commits"
+    ((stashes == 0)) || echo "Git: cambios gardados só con git stash: $((stashes))"
+}
+
+# Borra o que creou daw-code-pfc: o cartafol, a base de datos e o que Docker garda do proxecto. O demais da
+# contorna queda como estaba. O cartafol vai ao final: se algo falla antes, pódese repetir a orde.
+remove_pfc() {
+    local name=${1:-} web folder projects others other database shared_by='' owned answer db_running kind id
+    [[ -z $name ]] || pfc_check_name "$name" || return 2
+    web=$(pfc_web_root) || return 1
+    if [[ -z $name ]]; then
+        name=$(pfc_only_project "$web" daw-remove-pfc) || return 2
+        if [[ -z $name ]]; then
+            echo "Non hai ningún proxecto de fin de ciclo en $web."
+            echo 'Se xa borraches o seu cartafol, indica o nome para borrar o resto: daw-remove-pfc pfc'
+            return
+        fi
+    fi
+    folder=$web/$name
+    projects=$(pfc_projects "$web")
+    if [[ -e $folder ]] && ! grep -Fxq -- "$name" <<< "$projects"; then
+        echo "Erro: $folder non ten Laravel en backend/ e Angular en frontend/: non é un proxecto de daw-code-pfc." >&2
+        return 1
+    fi
+    others=$(grep -Fxv -- "$name" <<< "$projects") || others=
+    database=$(pfc_database_name "$name")
+    # Dous nomes que só cambian en maiúsculas ou en - e _ usan a mesma base de datos.
+    for other in $others; do
+        [[ $(pfc_database_name "$other") != "$database" ]] || shared_by=$other
+    done
+    owned=$(python3 "$SCRIPT_DIR/daw_helpers.py" pfc-docker "$folder" "${others:+shared}" "$PROJECT_DIR" \
+        "${COMPOSE_ARGS[@]}" --profile pfc) || return 1
+
+    echo "Vaise borrar o proxecto $name, sen facer copia:"
+    if [[ -e $folder ]]; then
+        echo "  - O cartafol $folder ($(du -sh "$folder" 2>/dev/null | awk '{ print $1 }'))"
+    else
+        echo "  - O cartafol $folder xa non existe"
+    fi
+    [[ -n $shared_by ]] || echo "  - A base de datos $database, con todos os seus datos"
+    [[ -z $owned ]] || echo '  - O seu contedor e o que VS Code instalou nel'
+    [[ -z $shared_by ]] || echo "A base de datos $database non se borra: úsaa tamén o proxecto $shared_by."
+    [[ ! -e $folder ]] || pfc_git_state "$folder"
+    [[ $owned != *' running'* ]] || echo 'Se tes aberta a xanela «DAW PFC» de VS Code, péchaa antes de seguir.'
+    printf 'Para borralo, escribe o nome do proxecto (%s): ' "$name"
+    read -r answer || { answer=; echo; }
+    if [[ $answer != "$name" ]]; then
+        echo 'Non se borrou nada.'
+        return 1
+    fi
+
+    if [[ -z $shared_by ]]; then
+        db_running=$(docker compose "${COMPOSE_ARGS[@]}" ps -q --status running db 2>/dev/null) || db_running=
+        pfc_database "$database" drop || return 1
+        [[ -n $db_running ]] || docker compose "${COMPOSE_ARGS[@]}" stop db >&2
+    fi
+    while read -r kind id _; do
+        case $kind in
+            container) docker rm -f "$id" ;;
+            volume) docker volume rm "$id" ;;
+            image) docker image rm "$id" ;;
+        esac >/dev/null || echo "Aviso: Docker non puido borrar $id." >&2
+    done <<< "$owned"
+    # O que crea Apache é do usuario ad da imaxe, que pode non ser o deste equipo: iso bórrao root.
+    if ! rm -rf -- "$folder" 2>/dev/null; then
+        docker compose "${COMPOSE_ARGS[@]}" run --rm --no-deps -T -u 0:0 -v "$web:/pfc" \
+            backend rm -rf -- "/pfc/$name" >&2 || return 1
+    fi
+    python3 "$SCRIPT_DIR/daw_helpers.py" prune-vscode-stale --quiet || true
+    echo "Proxecto $name borrado."
+}
+
 show_help() {
     cat << 'EOF'
 Uso: daw-start | daw-start-all | daw-start-db | daw-start-frontend | daw-start-doc
-     daw-code | daw-code-frontend | daw-code-pfc | daw-web-root | daw-stop | daw-stop-all | daw-stop-doc
-     daw-status | daw-logs | daw-shell | daw-laravel-new | daw-publicar | daw-help
+     daw-code | daw-code-frontend | daw-code-pfc | daw-remove-pfc | daw-web-root
+     daw-stop | daw-stop-all | daw-stop-doc | daw-status | daw-logs | daw-shell | daw-laravel-new
+     daw-publicar | daw-help
 
 Comandos dispoñibles:
   daw-start      Arranca só o backend: PHP 8.6, Apache, Xdebug e acceso con daw-shell.
@@ -331,8 +483,10 @@ Comandos dispoñibles:
   daw-code-frontend  Abre os proxectos de Angular en VS Code, dentro do contedor frontend e sen
                  SSH. Ten as mesmas opcións ca daw-code.
   daw-code-angular   Alias de daw-code-frontend.
-  daw-code-pfc [nome]  Abre o proxecto de fin de ciclo, con Laravel e Angular na mesma xanela. A
-                 primeira vez créao en <raíz web>/<nome> (pfc, se non se indica). Admite --local.
+  daw-code-pfc [nome]  Abre o proxecto de fin de ciclo, con Laravel e Angular na mesma xanela. Se
+                 non hai ningún, pregunta o nome e créao en <raíz web>/<nome>. Admite --local.
+  daw-remove-pfc [nome]  Borra un proxecto de fin de ciclo: o cartafol, a base de datos e o contedor.
+                 Antes di o que vai borrar e pide confirmación.
   daw-web-root   Amosa a ruta da raíz web de Apache no sistema anfitrión.
   daw-stop       Para os contedores da contorna DAW Dev sen borrar datos.
   daw-stop-all   Para todos os contedores: backend, db, db-admin, frontend e documentación.
@@ -346,7 +500,7 @@ Comandos dispoñibles:
   daw-help       Mostra esta axuda.
 
 Tamén podes invocar:
-  daw <start|start-all|start-db|start-frontend|start-doc|code|code-frontend|code-pfc|web-root|stop|stop-all|stop-doc|status|logs|shell|laravel-new|check|publicar|help> [argumentos...]
+  daw <start|start-all|start-db|start-frontend|start-doc|code|code-frontend|code-pfc|remove-pfc|web-root|stop|stop-all|stop-doc|status|logs|shell|laravel-new|check|publicar|help> [argumentos...]
 
 Os contedores levan o nome do servizo con -c: backend-c, db-c, db-admin-c, frontend-c, pfc-c,
 doc-php-c, doc-web-c e doc-laravel-c (docker exec -it backend-c bash).
@@ -365,6 +519,7 @@ case "$PROG_NAME" in
     daw-code)           ACTION="code" ;;
     daw-code-frontend|daw-code-angular) ACTION="code-frontend" ;;
     daw-code-pfc)       ACTION="code-pfc" ;;
+    daw-remove-pfc)     ACTION="remove-pfc" ;;
     daw-web-root)       ACTION="web-root" ;;
     daw-stop)           ACTION="stop" ;;
     daw-stop-all)       ACTION="stop-all" ;;
@@ -459,6 +614,13 @@ case "$ACTION" in
         # daw-code-pfc sen abrir VS Code: para daw.ps1, que le a ruta.
         prepare_pfc "$@"
         printf '%s\n' "$PFC_WORKSPACE"
+        ;;
+    remove-pfc)
+        if [[ $# -gt 1 || ${1:-} == -* ]]; then
+            echo 'Uso: daw-remove-pfc [nome]' >&2
+            exit 2
+        fi
+        remove_pfc "$@"
         ;;
     restart-backend)
         # A activación da aula, despois de copiar os ficheiros do proxecto: recrea backend se

@@ -656,7 +656,8 @@ Abre unha terminal nova despois da primeira instalación:
 | `daw-code` | Abre `~/html` directamente no Dev Container de PHP (`-Container` é alias) |
 | `daw-code -Wsl` | Abre `~/html` en VS Code conectado a WSL sen Dev Container |
 | `daw-code-frontend` | Abre `~/angular` directamente no Dev Container de Angular, sen SSH |
-| `daw-code-pfc [nome]` | Abre o proxecto de fin de ciclo, `~/html/<nome>` (`pfc` por defecto). A primeira vez créao |
+| `daw-code-pfc [nome]` | Abre o proxecto de fin de ciclo. A primeira vez pregunta o nome e créao en `~/html/<nome>` |
+| `daw-remove-pfc [nome]` | Borra o proxecto de fin de ciclo. Antes di o que vai borrar e pide confirmación |
 | `daw-web-root -Open` | Abre a raíz web no Explorador. `daw-web-root` amosa as rutas de Windows e de WSL. |
 | `daw-wsl-shell` | Abre `linux` no cartafol persoal, tamén con Docker parado |
 | `daw-shell` | Abre a terminal do contedor de Apache e PHP |

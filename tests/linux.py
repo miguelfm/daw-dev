@@ -14,6 +14,7 @@ import io
 import json
 import os
 import pathlib
+import pty
 import re
 import shutil
 import sqlite3
@@ -50,6 +51,17 @@ def copy_repo(dest):
             dst = dest / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
+
+
+def at_terminal(typed, *args, env):
+    """Run a command whose standard input is a terminal, where the answers are already typed."""
+    master, slave = pty.openpty()
+    try:
+        os.write(master, typed.encode('utf-8'))
+        return subprocess.run(args, stdin=slave, capture_output=True, encoding='utf-8', env=env, timeout=60)
+    finally:
+        os.close(master)
+        os.close(slave)
 
 
 def write_stub(path, body):
@@ -1344,11 +1356,13 @@ def test_pfc(base):
     def ran(calls, *words):
         return [c for c in calls if all(w in c for w in words)]
 
-    # 1. A new project, named pfc unless told otherwise
+    # 1. A new project, named pfc when there is nobody to ask
     r, calls = prepare()
     pfc = web / 'pfc'
     check('daw-code-pfc prints only the project path; the messages go to stderr',
           r.returncode == 0 and r.stdout == f'{pfc}\n' and 'Proxecto pfc listo' in r.stderr, (r.stdout, r.stderr))
+    check('daw-code-pfc says the name of the project, where it is and how to remove it',
+          f'Proxecto pfc: {pfc}\n' in r.stderr and 'daw-remove-pfc' in r.stderr, r.stderr)
     check('daw-code-pfc creates one repository with Laravel, Angular and the VS Code tasks, and nothing else in the web root',
           sorted(p.name for p in pfc.iterdir()) == ['.devcontainer', '.git', '.vscode', 'README.md', 'backend', 'frontend']
           and [p.name for p in web.iterdir()] == ['pfc'] and not (pfc / 'frontend/.vscode').exists()
@@ -1480,9 +1494,267 @@ def test_pfc(base):
     uri = run('python3', str(proj / 'scripts/daw_helpers.py'), 'devcontainer-uri', str(web / 'nova')).stdout.strip()
     check('daw-code-pfc opens the Dev Container of the project, without an empty VS Code profile',
           args == ['--new-window', '--folder-uri', uri] and uri.endswith('/home/ad/html/nova'), args)
-    run('bash', daw, 'code-pfc', '--local', env=env)
+
+    # 10. Without a name: it asks for the one of a new project, and later on it opens the only one there is
+    named = base / 'named'
+    named.mkdir()
+    r = at_terminal('a miña tenda\ntenda\n', 'bash', daw, 'prepare-pfc', env=dict(env, DAW_STUB_WEB=str(named)))
+    check('daw-code-pfc asks for the name of a new project until it is valid',
+          r.returncode == 0 and r.stdout == f'{named / "tenda"}\n' and r.stderr.count('Nome do proxecto novo') == 2
+          and 'non válido: a miña tenda' in r.stderr and [p.name for p in named.iterdir()] == ['tenda'], (r.stdout, r.stderr))
+    r = at_terminal('outra\n', 'bash', daw, 'code-pfc', '--local', env=dict(env, DAW_STUB_WEB=str(named)))
     args = code_log.read_text(encoding='utf-8').splitlines()
-    check('daw-code-pfc --local opens the default project without the container', args == ['--new-window', str(pfc)], args)
+    check('daw-code-pfc opens the only project without asking for its name, and --local without the container',
+          args == ['--new-window', str(named / 'tenda')] and 'Nome do proxecto' not in r.stderr
+          and [p.name for p in named.iterdir()] == ['tenda'], (args, r.stderr))
+    for typed, expected in (('\n', ['pfc']), ('\x04', [])):
+        empty = base / f'typed-{len(expected)}'
+        empty.mkdir()
+        r = at_terminal(typed, 'bash', daw, 'prepare-pfc', env=dict(env, DAW_STUB_WEB=str(empty)))
+        check(f'daw-code-pfc creates {expected[0] if expected else "nothing"} when the answer is {typed!r}',
+              (r.returncode == 0) == bool(expected) and [p.name for p in empty.iterdir()] == expected, (r.returncode, r.stderr))
+    r, calls = prepare()
+    check('daw-code-pfc lists the projects when there are several and does nothing else',
+          r.returncode == 2 and r.stdout == '' and {'  daw-code-pfc pfc', '  daw-code-pfc tenda'} <= set(r.stderr.splitlines())
+          and 'exercicio' not in r.stderr and not ran(calls, 'db'), (r.returncode, r.stderr, calls))
+
+
+# Docker as far as daw-remove-pfc sees it. What exists is in a JSON file: each command reads it and changes it.
+REMOVE_DOCKER = r"""import json, os, pathlib, subprocess, sys
+args, file = sys.argv[1:], pathlib.Path(os.environ['DAW_STUB_STATE'])
+if args == ['info']:
+    sys.exit()
+state = json.loads(file.read_text(encoding='utf-8'))
+label = next((a.removeprefix('label=') for a in args if a.startswith('label=')), None)
+if args[0] == 'compose':
+    # After the files and profiles: the command and what follows.
+    words = args[1:]
+    while words[0].startswith('-'):
+        words = words[2:]
+    if words[0] == 'config':
+        print(json.dumps({'name': 'x', 'volumes': {'pfc_home': {'name': 'x_pfc_home'}},
+                          'services': {'pfc': {'volumes': [{'type': 'bind', 'source': state['web'], 'target': '/home/ad/html'}]}}}))
+    elif words[0] == 'ps' and words[-1] == 'pfc':
+        print(*state['containers'], sep='\n')
+    elif words[0] == 'ps':
+        print('0db' if state['db'] else '')
+    elif words[0] in ('up', 'stop'):
+        if state.get('broken'):
+            sys.exit('db: stub failure')
+        state['db'] = words[0] == 'up'
+    elif words[0] == 'exec':
+        name, action = words[-2:]
+        assert state['db'] and action == 'drop' and 'DROP DATABASE IF EXISTS' in sys.stdin.read(), words
+        state['databases'] = [d for d in state['databases'] if d != name]
+    elif words[0] == 'run':
+        # As root: what the user could not delete.
+        assert words[words.index('-u') + 1] == '0:0' and words[-3:-1] == ['-rf', '--'], words
+        path = words[-1].replace('/pfc', state['web'], 1)
+        subprocess.run(['chmod', '-R', 'u+w', path], check=True)
+        subprocess.run(['rm', '-rf', path], check=True)
+        state['root'] = path
+elif args[0] == 'inspect':
+    found = state[args[2] + 's']
+    print(json.dumps([{'Id': n, 'Name': n, 'State': {'Status': found[n].get('status')}, 'Labels': found[n]['labels'],
+                       'Config': {'Labels': found[n]['labels']}} for n in args[3:]]))
+elif args[:2] == ['volume', 'ls']:
+    print(*(n for n, v in state['volumes'].items() if not label or label in v['labels']), sep='\n')
+elif args[:2] == ['image', 'ls']:
+    print(*state['images'], sep='\n')
+elif args[0] == 'rm':
+    del state['containers'][args[-1]]
+elif args[:2] == ['volume', 'rm']:
+    del state['volumes'][args[-1]]
+elif args[:2] == ['image', 'rm']:
+    state['images'].remove(args[-1])
+else:
+    sys.exit(f'unexpected: {args}')
+file.write_text(json.dumps(state), encoding='utf-8')
+"""
+
+
+def test_remove_pfc(base):
+    """daw-remove-pfc finds the final project, says what it deletes and touches nothing else."""
+    web, bin_dir, state_file = base / 'web', base / 'bin', base / 'docker.json'
+    home = base / 'user home'
+    proj = base / 'home/daw dev'
+    copy_repo(proj)
+    write_stub(bin_dir / 'docker', REMOVE_DOCKER)
+    env = dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}', DAW_STUB_STATE=str(state_file), HOME=str(home),
+               GIT_CONFIG_GLOBAL=os.devnull)
+    env.pop('XDG_CONFIG_HOME', None)
+    command = base / 'daw-remove-pfc'
+    command.symlink_to(proj / 'scripts/daw.sh')
+    key = 'vscode.dev-container-state.label.devcontainer.local_folder'
+
+    def image(folder):
+        return f'vsc-{pathlib.Path(folder).name.lower()}-{hashlib.sha256(str(folder).encode()).hexdigest()}-uid:latest'
+
+    def project(name):
+        for file in ('backend/artisan', 'frontend/angular.json', 'frontend/node_modules/x/y.js'):
+            (web / name / file).parent.mkdir(parents=True, exist_ok=True)
+            (web / name / file).write_text('x')
+        return web / name
+
+    def reset(*names, opened=None, status='exited'):
+        """The web root with these projects and an exercise; the container was created for the opened one."""
+        if web.exists():
+            run('chmod', '-R', 'u+w', str(web))
+            shutil.rmtree(web)
+        project_dirs = [project(name) for name in names]
+        (web / 'U4').mkdir(parents=True)
+        (web / 'U4/index.php').write_text('mine')
+        opened = opened or str(web / names[0])
+        state = {
+            'web': str(web), 'db': True, 'databases': ['dwcs', 'pfc', 'pfc_tenda', 'pfc_meu_pfc'],
+            'containers': {'0pfc': {'status': status, 'labels': {'devcontainer.local_folder': opened}}},
+            'volumes': {'x_db_data': {'labels': {}}, 'x_pfc_home': {'labels': {}}, 'state-html': {'labels': {key: str(web)}},
+                        'state-opened': {'labels': {key: opened}}},
+            'images': ['ghcr.io/miguelfm/daw-php:8.6', image(web), image(opened)],
+        }
+        state_file.write_text(json.dumps(state), encoding='utf-8')
+        return project_dirs
+
+    def docker():
+        return json.loads(state_file.read_text(encoding='utf-8'))
+
+    def remove(*args, answer='', **extra):
+        return subprocess.run([str(command), *args], input=answer, capture_output=True, encoding='utf-8', env=dict(env, **extra))
+
+    # 1. The only project, without knowing its name: it says it, and only typing it deletes
+    pfc, = reset('pfc')
+    before = docker()
+    for answer in ('', '\n', 'si\n', 'PFC\n'):
+        r = remove(answer=answer)
+        check(f'daw-remove-pfc deletes nothing when the answer is {answer!r}',
+              r.returncode == 1 and 'Non se borrou nada' in r.stdout and pfc.is_dir() and docker() == before, (r.stdout, r.stderr))
+    check('daw-remove-pfc finds the project and says its name, its folder and its database',
+          'Vaise borrar o proxecto pfc' in r.stdout and f'O cartafol {pfc} (' in r.stdout and 'A base de datos pfc,' in r.stdout
+          and 'O seu contedor' in r.stdout and 'escribe o nome do proxecto (pfc): ' in r.stdout and 'péchaa' not in r.stdout, r.stdout)
+    if sys.platform == 'darwin':
+        code = home / 'Library/Application Support/Code/User/globalStorage/storage.json'
+    else:
+        code = home / '.config/Code/User/globalStorage/storage.json'
+    code.parent.mkdir(parents=True)
+    uri = 'vscode-remote://dev-container+' + json.dumps({'hostPath': str(pfc)}).encode().hex() + '/home/ad/html/pfc'
+    code.write_text(json.dumps({'windowsState': {'lastActiveWindow': {'folder': uri}}}))
+    r = remove(answer='pfc\n')
+    after = docker()
+    check('daw-remove-pfc deletes the folder, the database and all that Docker keeps of the project, and nothing else',
+          r.returncode == 0 and 'Proxecto pfc borrado' in r.stdout and [p.name for p in web.iterdir()] == ['U4']
+          and (web / 'U4/index.php').read_text() == 'mine' and after['databases'] == ['dwcs', 'pfc_tenda', 'pfc_meu_pfc']
+          and after['containers'] == {} and list(after['volumes']) == ['x_db_data', 'state-html']
+          and after['images'] == before['images'][:2] and after['db'] is True, (r.stdout, r.stderr, after))
+    check('daw-remove-pfc makes VS Code forget the window of the deleted project', 'lastActiveWindow' not in code.read_text(), code.read_text())
+
+    # 2. Nothing left: it says so, and the name cleans what remains when the folder was deleted by hand
+    r = remove()
+    check('daw-remove-pfc says that there is no project', r.returncode == 0 and 'Non hai ningún proxecto' in r.stdout, (r.stdout, r.stderr))
+    pfc, = reset('pfc')
+    shutil.rmtree(pfc)
+    state_file.write_text(json.dumps(dict(docker(), db=False)), encoding='utf-8')
+    r = remove('pfc', answer='pfc\n')
+    after = docker()
+    check('daw-remove-pfc cleans what is left of a folder deleted by hand, and leaves MariaDB stopped as it was',
+          r.returncode == 0 and 'xa non existe' in r.stdout and 'pfc' not in after['databases'] and after['containers'] == {}
+          and list(after['volumes']) == ['x_db_data', 'state-html'] and after['db'] is False, (r.stdout, r.stderr, after))
+
+    # 3. Several projects: it asks which one, and what they share stays
+    reset('pfc', 'tenda')
+    before = docker()
+    r = remove(answer='pfc\n')
+    check('daw-remove-pfc asks which project when there are several',
+          r.returncode == 2 and r.stderr.splitlines()[1:] == ['  daw-remove-pfc pfc', '  daw-remove-pfc tenda'] and docker() == before,
+          (r.returncode, r.stderr))
+    r = remove('tenda', answer='tenda\n')
+    after = docker()
+    check('daw-remove-pfc keeps the container and the home of the projects that remain',
+          r.returncode == 0 and (web / 'pfc').is_dir() and not (web / 'tenda').exists() and 'pfc_tenda' not in after['databases']
+          and 'pfc' in after['databases'] and after['containers'] == before['containers'] and after['volumes'] == before['volumes']
+          and after['images'] == before['images'], (r.stdout, r.stderr, after))
+    reset('tenda', 'pfc', status='running')
+    r = remove('tenda', answer='tenda\n')
+    after = docker()
+    check('daw-remove-pfc asks to close the window, and deletes the container created for that project',
+          'péchaa antes' in r.stdout and after['containers'] == {} and list(after['volumes']) == ['x_db_data', 'x_pfc_home', 'state-html'],
+          (r.stdout, r.stderr, after))
+
+    # 4. VS Code in Windows names the folders of WSL and of the disk its own way
+    helper = 'import sys; sys.path.insert(0, sys.argv[1]); import daw_helpers as h; print([h._same_folder(*a.split("|")) for a in sys.argv[2:]])'
+    names = [r'\\wsl.localhost\linux\home\ad\html\pfc|/home/ad/html/pfc', r'\\wsl$\linux\home\ad\html\pfc|/home/ad/html/pfc',
+             r'c:\Users\Ana\daw-dev\www\pfc|/mnt/c/Users/ana/daw-dev/www/pfc', '/home/ad/html/pfc|/home/ad/html/pfc',
+             r'\\wsl.localhost\linux\home\ad\html|/home/ad/html/pfc', '/home/ad/html/PFC|/home/ad/html/pfc', '|/home/ad/html/pfc']
+    out = run(sys.executable, '-c', helper, str(repo / 'scripts'), *names).stdout.strip()
+    check('daw-remove-pfc recognizes the folder that VS Code opened from Windows', out == str([True] * 4 + [False] * 3), out)
+    windows = r'\\wsl.localhost\linux' + str(web / 'pfc').replace('/', '\\')
+    reset('pfc', 'tenda', opened=windows)
+    r = remove('pfc', answer='pfc\n')
+    after = docker()
+    check('daw-remove-pfc deletes the container, the volume and the image of a project opened from Windows',
+          after['containers'] == {} and 'state-opened' not in after['volumes'] and image(windows) not in after['images'], (r.stderr, after))
+
+    # 5. What it refuses to delete
+    for args, code, expected in ((('U4',), 1, 'non é un proxecto de daw-code-pfc'), (('../web',), 2, 'non válido'),
+                                 (('--force',), 2, 'Uso: daw-remove-pfc'), (('pfc', 'tenda'), 2, 'Uso: daw-remove-pfc')):
+        reset('pfc')
+        before = docker()
+        r = remove(*args, answer=f'{args[0]}\n')
+        check(f'daw-remove-pfc {" ".join(args)} deletes nothing',
+              r.returncode == code and expected in r.stderr and docker() == before and (web / 'U4/index.php').is_file()
+              and (web / 'pfc').is_dir(), (r.returncode, r.stdout, r.stderr))
+    reset('Meu-PFC', 'meu_pfc')
+    r = remove('meu_pfc', answer='meu_pfc\n')
+    check('daw-remove-pfc keeps a database that another project uses',
+          r.returncode == 0 and 'úsaa tamén o proxecto Meu-PFC' in r.stdout and 'pfc_meu_pfc' in docker()['databases']
+          and [p.name for p in web.iterdir() if p.name != 'U4'] == ['Meu-PFC'], (r.stdout, r.stderr))
+    reset('pfc')
+    state_file.write_text(json.dumps(dict(docker(), broken=True)), encoding='utf-8')
+    before = docker()
+    r = remove(answer='pfc\n')
+    check('daw-remove-pfc deletes nothing else when it cannot delete the database',
+          r.returncode == 1 and 'borrado' not in r.stdout and docker() == before and (web / 'pfc').is_dir(), (r.stdout, r.stderr))
+
+    # 6. Files that Apache created with another user: root deletes them
+    pfc, = reset('pfc')
+    (pfc / 'frontend/node_modules/x').chmod(0o500)
+    r = remove(answer='pfc\n')
+    check('daw-remove-pfc deletes the files that the user cannot',
+          r.returncode == 0 and not pfc.exists() and (docker().get('root') == str(pfc) or os.getuid() == 0), (r.stdout, r.stderr, docker()))
+
+    # 7. What would be lost, according to Git
+    git_env = dict(env, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.org', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.org')
+    pfc, = reset('pfc')
+    # A web root inside another repository that ignores it, as www/ in this one.
+    run('git', 'init', '-q', str(base))
+
+    def git(*args):
+        run('git', '-C', str(pfc), *args, env=git_env)
+
+    def said():
+        return [line for line in remove().stdout.splitlines() if 'Git' in line]
+
+    check('daw-remove-pfc does not trust the repository around the web root', 'Non se puido comprobar' in said()[0], said())
+    git('init', '-q', '-b', 'main')
+    check('daw-remove-pfc warns that a project without commits is only here', 'ningún commit' in said()[0], said())
+    git('add', '-A')
+    git('commit', '-qm', '1')
+    git('checkout', '-qb', 'outra')
+    git('commit', '-qm', '2', '--allow-empty')
+    (pfc / 'backend/artisan').write_text('changed')
+    git('stash', '-q')
+    (pfc / 'nota.txt').write_text('new')
+    (pfc / 'backend/artisan').write_text('changed again')
+    check('daw-remove-pfc counts the changes, the commits and the stashes that are only here',
+          said() == ['Git: ficheiros con cambios sen commit: 2', 'Git: commits sen subir: 2', 'Git: cambios gardados só con git stash: 1'], said())
+    run('git', 'init', '-q', '--bare', str(base / 'github'))
+    git('stash', 'drop', '-q')
+    git('add', '-A')
+    git('commit', '-qm', '3')
+    git('remote', 'add', 'origin', str(base / 'github'))
+    git('push', '-q', 'origin', 'main')
+    check('daw-remove-pfc counts the commits of a branch that was not pushed', said() == ['Git: commits sen subir: 2'], said())
+    git('push', '-q', 'origin', 'outra')
+    check('daw-remove-pfc says when all the code is on GitHub', said() == ['Git: todo o código está subido.'], said())
 
 
 def test_prune_vscode_stale(base):

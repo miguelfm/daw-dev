@@ -20,19 +20,22 @@ Funciona igual nos equipos da aula e na casa, en **Linux**, **macOS** e
 Nun terminal do equipo:
 
 ```bash
-daw-code-pfc            # o proxecto chámase pfc
-daw-code-pfc tenda      # ou o nome que lle deas
+daw-code-pfc
 ```
 
-A primeira vez crea o proxecto na raíz web, cunha base de datos propia, e tarda
-uns minutos: descarga Laravel e Angular de Internet. As seguintes, a mesma orde só
-o abre. O nome leva letras sen acento, díxitos, `-` e `_`.
+A primeira vez pregunta o nome do proxecto. Escribe un con letras sen acento,
+díxitos, `-` e `_`, ou preme Intro para chamarlle `pfc`. Despois crea o proxecto na
+raíz web, cunha base de datos propia, e tarda uns minutos: descarga Laravel e
+Angular de Internet. As seguintes veces, a mesma orde só o abre.
+
+Para crear outro proxecto, ou para escoller entre varios, indica o nome:
+`daw-code-pfc tenda`.
 
 Cando remata, a esquina inferior esquerda de VS Code indica
-`Dev Container: DAW PFC`. No equipo, o proxecto está en:
+`Dev Container: DAW PFC`. No equipo, o proxecto está nun cartafol co seu nome:
 
 - **Na aula (Windows / WSL2).** `\\wsl.localhost\linux\home\ad\html\pfc`
-- **Na casa.** O cartafol `pfc` da raíz web, que che amosa `daw-web-root`.
+- **Na casa.** `pfc`, dentro da raíz web, que che amosa `daw-web-root`.
 
 | Dentro do proxecto | Contido |
 |---|---|
@@ -230,7 +233,7 @@ de `daw-code`, onde VS Code tamén che dá acceso a GitHub:
 git clone https://github.com/USUARIO/pfc.git /home/ad/html/pfc
 ```
 
-Despois, no terminal do equipo, executa `daw-code-pfc pfc`. Instala as
+Despois, no terminal do equipo, executa `daw-code-pfc`. Instala as
 dependencias, crea `backend/.env` e a base de datos, e executa as migracións.
 
 En Git non van `backend/.env`, `vendor/`, `node_modules/` nin os datos da base de
@@ -246,6 +249,27 @@ clónao na raíz web e executa `daw-code-pfc` co nome do cartafol: crea o proxec
 dentro.
 
 :::
+
+## Borrar o proxecto
+
+Para borrar todo o que creou `daw-code-pfc`, pecha a súa xanela de VS Code e
+executa nun terminal do equipo:
+
+```bash
+daw-remove-pfc
+```
+
+Non tes que recordar o nome: a orde atopa o proxecto, di o que vai borrar e avisa
+do código que non está en GitHub. Para confirmar, escribe o nome que aparece na
+pantalla. Con calquera outra resposta non borra nada.
+
+Borra o cartafol do proxecto, a súa base de datos e o seu contedor, e non se poden
+recuperar. GitHub non garda os datos da base, `backend/.env` nin os ficheiros
+subidos á aplicación. O demais queda igual: os outros cartafoles, as outras bases
+de datos e o repositorio de GitHub.
+
+Se tes varios proxectos, indica cal: `daw-remove-pfc tenda`. Faino tamén se xa
+borraches o cartafol á man, para borrar o resto.
 
 ## Problemas habituais
 

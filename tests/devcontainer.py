@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Alternate daw-start and Dev Containers on one container, with real Docker: PHP and Angular.
-Create a final project (daw-code-pfc), run its two servers and take it to another folder with Git.
+Create a final project (daw-code-pfc), run its two servers, take it to another folder with Git and
+remove both (daw-remove-pfc).
 
 Dev Containers reuses whatever container of the service exists, and Compose recreates a Dev Container's.
 The main scenarios use the classroom layout: the environment in ~/.daw, and the web code and the
@@ -10,7 +11,7 @@ project name, container names and ports, so they leave the user's containers alo
 Docker, the backend and frontend images, the Dev Containers CLI (DEVCONTAINER_BIN, `devcontainer`
 by default) and, for the final project, the npm and Composer registries.
 """
-import concurrent.futures, json, os, pathlib, shutil, subprocess, tempfile, time
+import concurrent.futures, json, os, pathlib, re, shutil, subprocess, tempfile, time
 
 repo = pathlib.Path(__file__).resolve().parents[1]
 devcontainer = os.environ.get('DEVCONTAINER_BIN', 'devcontainer')
@@ -363,6 +364,24 @@ def final_project(tmp):
     def inside(command, workspace=pfc):
         return run(devcontainer, 'exec', '--workspace-folder', str(workspace), 'bash', '-c', command, cwd=workspace)
 
+    def remove(typed, *name):
+        r = subprocess.run(['bash', 'scripts/daw.sh', 'remove-pfc', *name], cwd=project, input=f'{typed}\n', capture_output=True, encoding='utf-8')
+        assert r.returncode == 0, (r.returncode, r.stdout, r.stderr)
+        return r.stdout
+
+    def kept():
+        """The databases and grants of MariaDB, and what Docker keeps of the final projects."""
+        run('docker', 'compose', 'up', '-d', '--wait', 'db', cwd=project)
+        sql = run('docker', 'exec', 'aula-pfc-db-c', 'sh', '-c',
+                  'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -u root -N -e "SHOW DATABASES; SHOW GRANTS FOR $MARIADB_USER"')
+        return set(re.findall(r'(?:^|`)(pfc\w*)', sql, re.M)), {
+            'container': run('docker', 'ps', '-aq', '--filter', 'name=^aula-pfc-pfc-c$').strip() != '',
+            'home': f'{env.compose_name}_pfc_home' in run('docker', 'volume', 'ls', '-q').split(),
+            'state': state_volume in run('docker', 'volume', 'ls', '-q').split(),
+            'image': any(tag.split(':')[0] in run('docker', 'image', 'ls', '--format', '{{.Repository}}') for tag in env.images)}
+
+    # The VS Code extension keeps one for each project; the CLI does not.
+    state_volume = 'aula-pfc-vscode-state'
     try:
         prepare('pfc')
         owners = {p.stat().st_uid for p in (pfc, pfc / 'backend/artisan', pfc / 'backend/storage/logs', pfc / 'frontend/node_modules')}
@@ -420,15 +439,37 @@ def final_project(tmp):
         out = inside('cd backend && php artisan migrate:status && php artisan test && ls ../frontend/node_modules/.bin/ng', html / 'outro-equipo')
         check('PFC: a clone gets its dependencies, configuration and database',
               'personal_access_tokens' in out and 'Pending' not in out and '2 passed' in out and '.bin/ng' in out, out)
-        env.images |= clone.images | php.images
-        clone.web('pfc')
+        env.web('pfc')
+
+        # Back to one, with a folder that this user cannot delete: Apache creates them when it runs as another one.
+        run('docker', 'volume', 'create', '--label', f'vscode.dev-container-state.label.devcontainer.local_folder={pfc}', state_volume)
+        run('docker', 'exec', '-u', '0', 'aula-pfc-pfc-c', 'sh', '-c', 'mkdir -m 700 ~ad/html/outro-equipo/backend/storage/x && touch ~ad/html/outro-equipo/backend/storage/x/y')
+        out = remove('outro-equipo', 'outro-equipo')
+        databases, docker = kept()
+        # The container was the clone's: Dev Containers creates it again for each project that opens.
+        check('PFC: daw-remove-pfc deletes a clone with its database and container, and nothing of the other project',
+              'Git: ' in out and not (html / 'outro-equipo').exists() and databases == {'pfc'}
+              and docker == {'container': False, 'home': True, 'state': True, 'image': True}, (out, databases, docker))
+        env.up()
+        out = inside('cd backend && php artisan migrate:status && php artisan test')
+        check('PFC: the project that remains opens and works', 'personal_access_tokens' in out and '2 passed' in out, out)
 
         out = env.daw('stop')
         check('PFC: daw-stop stops it and warns that VS Code loses it',
               'pfc-c está aberto en Dev Containers' in out and not env.web('pfc')['running'], out)
+
+        before = sorted(p.name for p in html.iterdir())
+        out = remove('pfc')
+        db = run('docker', 'inspect', '-f', '{{.State.Running}}', 'aula-pfc-db-c').strip()
+        databases, docker = kept()
+        check('PFC: daw-remove-pfc finds the last project by itself and leaves nothing of it',
+              'O código só está' not in out and sorted([*(p.name for p in html.iterdir()), 'pfc']) == before
+              and databases == set() and not any(docker.values()) and db == 'false', (out, databases, docker, db))
+        check('PFC: daw-remove-pfc keeps the PHP container', php.web()['devcontainer'])
     finally:
         env.images |= php.images
         env.down()
+        run('docker', 'volume', 'rm', '-f', state_volume, check=False)
 
 
 with tempfile.TemporaryDirectory(prefix='daw-devcontainer-') as tmp, concurrent.futures.ThreadPoolExecutor() as pool:

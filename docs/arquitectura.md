@@ -35,7 +35,7 @@ Aula            windows/classroom/ (paquete, WinRM) ─► a mesma contorna en ~
 | Versións de PHP, Node.js, Hurl e extensións | `Dockerfile` |
 | Versións de Node.js e Angular CLI do frontend | `docker/angular/Dockerfile`. A de Angular CLI, tamén no `Dockerfile` de PHP, para o PFC |
 | Dev Containers de PHP e de Angular | `.devcontainer/` e `angular/.devcontainer/`; na aula, `html/` e `angular/` de `windows/classroom/overlay/` |
-| Proxecto de fin de ciclo (`daw-code-pfc`) | `scripts/pfc/`: quen o crea, a súa base de datos e os modelos de VS Code e do Dev Container |
+| Proxecto de fin de ciclo (`daw-code-pfc`, `daw-remove-pfc`) | `scripts/pfc/`: quen o crea, a súa base de datos e os modelos de VS Code e do Dev Container. Quen o borra: `remove_pfc`, en `scripts/daw.sh` |
 | Lista de ordes de Linux, macOS e o modelo da aula | `LINUX_COMMANDS` e `MODEL_COMMANDS`, en `scripts/daw.sh` |
 | Lista de ordes de Windows | `$commands`, en `windows/install-daw-commands.ps1` |
 | Rutas, nomes e rede da aula | primeiras funcións e `Get-DawComputer`, en `daw-classroom.psm1` |

@@ -170,7 +170,8 @@ Abrir un cartafol desde o Explorador non altera a montaxe que usa Docker.
 | `daw-code -Wsl` | Abre o proxecto en VS Code conectado a WSL sen Dev Container. |
 | `daw-code -Local` | Abre o editor en Windows sen VS Code Server nin Dev Container. |
 | `daw-code-frontend` | Abre os proxectos de Angular en VS Code, no Dev Container do frontend (`~/angular` na aula). Tamén acepta `-Wsl` e `-Local`; `daw-code-angular` é alias. |
-| `daw-code-pfc [nome]` | Abre o proxecto de fin de ciclo, con Laravel e Angular na mesma xanela. A primeira vez créao na raíz web. Tamén acepta `-Wsl` e `-Local`. |
+| `daw-code-pfc [nome]` | Abre o proxecto de fin de ciclo, con Laravel e Angular na mesma xanela. A primeira vez pregunta o nome e créao na raíz web. Tamén acepta `-Wsl` e `-Local`. |
+| `daw-remove-pfc [nome]` | Borra o proxecto de fin de ciclo: o cartafol, a base de datos e o contedor. Antes di o que vai borrar e pide confirmación. |
 | `daw-shell` | Abre Bash no backend (Apache e PHP) como `ad`. `daw-web-shell` segue funcionando como alias. |
 | `daw-wsl-shell` | Abre WSL no cartafol persoal na aula ou no cartafol do proxecto nunha instalación manual. Funciona con Docker parado. |
 | `daw-logs` | Mostra as últimas 100 liñas por servizo e segue os novos logs. `Ctrl+C` sae da consulta. |

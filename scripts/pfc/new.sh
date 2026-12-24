@@ -110,6 +110,7 @@ create() {
         warn "Non se puido entrar na base de datos $database. Cando MariaDB funcione, no terminal de DAW PFC: cd backend && php artisan migrate"
     fi
     say "Proxecto $name listo. En VS Code, F5 arrinca a API e o cliente: http://localhost:4200/"
+    echo 'Para abrilo outra vez: daw-code-pfc. Para borrar todo o que creou: daw-remove-pfc.'
 }
 
 # Un proxecto clonado doutro equipo non trae vendor/, node_modules/ nin .env. Mírase o último ficheiro

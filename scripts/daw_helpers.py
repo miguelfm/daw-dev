@@ -249,6 +249,57 @@ def cmd_pfc_devcontainer(args):
         _write_atomic(config, text, 0o644)
 
 
+VSCODE_STATE_LABEL = 'vscode.dev-container-state.label.devcontainer.local_folder'
+
+
+def _same_folder(name: str, path: str) -> bool:
+    r"""Whether VS Code means this folder. In Windows it says \\wsl.localhost\linux\home\ad or C:\Users\..."""
+    windows = re.fullmatch(r'(?:\\\\wsl(?:\.localhost|\$)\\[^\\]+|([a-z]):)(\\.*)', name, re.I)
+    if not windows:
+        return name == path
+    drive, rest = windows.group(1), windows.group(2).replace('\\', '/')
+    return f'/mnt/{drive}{rest}'.lower() == path.lower() if drive else rest == path
+
+
+def cmd_pfc_docker(args):
+    """Print what Docker keeps for a final project, one '<kind> <name> [status]' per line.
+
+    All the final projects use the same container and home volume. The volume goes with the last one;
+    the container, also with the project it was created for, whose image and VS Code volume it uses.
+    """
+    if len(args) < 3 or args[1] not in ('', 'shared'):
+        sys.exit("Uso: daw_helpers.py pfc-docker <workspace_dir> <''|shared> <project_dir> [compose_args...]")
+    paths, last, project = {args[0], str(Path(args[0]).resolve())}, not args[1], args[2]
+    compose = ('compose', '--project-directory', project, *args[3:])
+    names = set(paths)
+
+    def is_mine(folder):
+        mine = any(_same_folder(folder, path) for path in paths)
+        if mine:
+            names.add(folder)
+        return mine
+
+    def inspect(kind, ids):
+        return json.loads(_docker('inspect', '--type', kind, *ids)) if ids else []
+
+    for container in inspect('container', _docker(*compose, 'ps', '--all', '--quiet', 'pfc').split()):
+        mine = is_mine((container['Config'].get('Labels') or {}).get('devcontainer.local_folder', ''))
+        if mine or last:
+            print('container', container['Id'][:12], container['State']['Status'])
+    for volume in inspect('volume', _docker('volume', 'ls', '--quiet', '--filter', f'label={VSCODE_STATE_LABEL}').split()):
+        if is_mine(volume['Labels'][VSCODE_STATE_LABEL]):
+            print('volume', volume['Name'])
+    if last:
+        home = json.loads(_docker(*compose, 'config', '--format', 'json'))['volumes']['pfc_home']['name']
+        if home in _docker('volume', 'ls', '--quiet').split():
+            print('volume', home)
+    # Dev Containers names the image it builds after the folder.
+    hashes = [hashlib.sha256(name.encode('utf-8')).hexdigest() for name in names]
+    for image in _docker('image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', '--filter', 'reference=vsc-*').split():
+        if any(digest in image for digest in hashes):
+            print('image', image)
+
+
 def cmd_fetch_doc_images(args):
     """Download missing daw-doc-*.tar.gz archives from GitHub Releases, verify and docker load."""
     if not args:
@@ -755,6 +806,7 @@ COMMANDS = {
     'web-root': cmd_web_root,
     'service-mount': cmd_service_mount,
     'pfc-devcontainer': cmd_pfc_devcontainer,
+    'pfc-docker': cmd_pfc_docker,
     'fetch-doc-images': cmd_fetch_doc_images,
     'update-ssh-config': cmd_update_ssh_config,
     'prune-vscode-stale': cmd_prune_vscode_stale,
