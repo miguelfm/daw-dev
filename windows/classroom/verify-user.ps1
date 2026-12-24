@@ -3,7 +3,8 @@
 .SYNOPSIS
 Comproba que DAW Dev funciona na conta que o executa, sen elevación.
 .DESCRIPTION
-Usa os lanzadores da conta, como o alumnado: daw-start-db e daw-start-doc, e comproba
+Comproba que a conta ten o que trae o paquete do equipo (Get-DawAccountStatus). Usa os
+lanzadores da conta, como o alumnado: daw-start-db e daw-start-doc, e comproba
 que responden a web, a documentación e que VS Code Server do paquete está listo. Se a
 contorna non estaba en marcha, párase ao rematar. Non cambia a instalación.
 #>
@@ -41,7 +42,8 @@ function Test-DawStep([string]$Name,[scriptblock]$Body){
     catch{$status.Checks+=[pscustomobject]@{Name=$Name;Ok=$false;Detail=$_.Exception.Message}}
 }
 function Invoke-DawLauncher([string]$Action){
-    Invoke-DawNative $powershell @('-NoProfile','-ExecutionPolicy','Bypass','-File',$launcher,'-Action',$Action,'-Distribution',$Distribution,'-ProjectPath',$project,'-LinuxUser','ad') 900|Out-Null
+    # -Force: se a conta está atrasada, xa o di o paso Paquete; os demais din se funciona.
+    Invoke-DawNative $powershell @('-NoProfile','-ExecutionPolicy','Bypass','-File',$launcher,'-Action',$Action,'-Distribution',$Distribution,'-ProjectPath',$project,'-LinuxUser','ad','-Force') 900|Out-Null
 }
 function Test-DawUrl([string]$Url){
     $response=Invoke-WebRequest -UseBasicParsing -Uri $Url -TimeoutSec 30
@@ -59,8 +61,9 @@ try{
         throw "Esta conta aínda non activou DAW Dev (falta a distribución $Distribution)."
     }
     Test-DawStep 'Paquete' {
-        $origin=Join-Path $stateDir ($Distribution+'.sha256')
-        if(-not(Test-Path -LiteralPath $origin) -or (Get-Content -LiteralPath $origin -Raw).Trim() -ne $manifest.Sha256){throw 'A distribución procede doutro paquete: activar de novo con daw-activate -Reinstall.'}
+        $account=Get-DawAccountStatus $stateDir $Distribution $PackageDirectory
+        if($account.OtherPackage -and -not $account.ReplaceAccounts){throw 'A distribución procede doutro paquete: activar de novo con daw-activate -Reinstall.'}
+        if(-not $account.Current){throw "A conta está atrasada ($(if($account.Activated){$account.Behind -join ', '}else{'non se rexistrou de que paquete procede'})): activar de novo con daw-activate."}
         'actual'
     }
     Test-DawStep 'Docker' {

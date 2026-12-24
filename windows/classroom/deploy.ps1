@@ -14,10 +14,14 @@ Prepara o paquete DAW Dev, instálao en todos os equipos dunha aula e comproba o
    ghcr.io, gardada co Docker da distribución modelo). Só
    descarga o que falta: repetilo co mesmo paquete non descarga nada.
 4. CopyPackage nos postos que responden, en paralelo: retira o paquete anterior, copia o
-   novo e comproba o SHA256 de cada ficheiro no posto.
+   novo, comproba o SHA256 de cada ficheiro no posto e renova os lanzadores das contas. Desde ese
+   momento, daw-start e daw-code non arrancan unha conta atrasada: piden daw-activate.
 Non activa as contas: cada alumno activa DAW Dev na súa conta co menú Inicio (DAW Dev >
 Activar DAW Dev) ou con daw-activate. Con Verify, comproba despois as contas conectadas
 (web, MariaDB, documentación e VS Code Server) sen instalar nada.
+ReplaceAccounts é para un modelo novo: as contas doutro paquete substitúense enteiras na
+seguinte activación, SEN COPIAR NADA do que teñan en WSL. Hai que avisar antes ao alumnado. Queda
+gardado no paquete ata -ReplaceAccounts:$false; sen el, esas contas precisan daw-activate -Reinstall.
 Garda o informe en CSV en Get-DawToolsDirectory e indica como repetir os postos con erro.
 .EXAMPLE
 .\deploy.ps1 -Classroom 34 -PackageDirectory C:\DAW-Paquete-2026
@@ -27,6 +31,8 @@ Garda o informe en CSV en Get-DawToolsDirectory e indica como repetir os postos 
 .\deploy.ps1 -Classroom 31 -Number (1..30) -PackageDirectory C:\DAW-Paquete-2026 -PrepareWindows -RestartComputers
 .EXAMPLE
 .\deploy.ps1 -Classroom 34 -PackageDirectory C:\DAW-Paquete-2026 -Verify -SkipCopy
+.EXAMPLE
+.\deploy.ps1 -Classroom 34 -Number 16 -PackageDirectory C:\DAW-Paquete-2027 -ReplaceAccounts
 #>
 [CmdletBinding()]
 param(
@@ -48,7 +54,9 @@ param(
     # Comproba tamén as contas conectadas que xa activaron DAW Dev.
     [switch]$Verify,
     # Só a verificación, sobre un paquete xa copiado.
-    [switch]$SkipCopy
+    [switch]$SkipCopy,
+    # As contas doutro paquete substitúense ao activar, sen copiar nada do que teñan.
+    [switch]$ReplaceAccounts
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'daw-classroom.psm1') -Force
@@ -56,6 +64,7 @@ if (-not $Domain) { $Domain = Get-DawDomain }
 if ($SkipCopy -and -not $Verify) { throw 'SkipCopy só ten sentido con Verify.' }
 if ($RestartComputers -and -not $PrepareWindows) { throw 'RestartComputers só se usa con PrepareWindows.' }
 if ($PrepareWindows -and $SkipCopy) { throw 'PrepareWindows non se usa con SkipCopy.' }
+if ($ReplaceAccounts -and $SkipCopy) { throw 'ReplaceAccounts non se usa con SkipCopy: vai no paquete que se copia.' }
 $prepare = -not ($SkipPrepare -or $SkipCopy)
 $manage = Join-Path $PSScriptRoot 'manage.ps1'
 $numbers = @($Number | Sort-Object -Unique)
@@ -153,7 +162,11 @@ if ($prepare -and -not (Test-Path -LiteralPath (Join-Path $PackageDirectory 'man
         & $build -OutputDirectory $PackageDirectory -Distribution $model
     }
 }
+if ($PSBoundParameters.ContainsKey('ReplaceAccounts') -and -not $SkipCopy) { Set-DawPackageReplacement $PackageDirectory $ReplaceAccounts.IsPresent }
 $manifest = Assert-DawPackage $PackageDirectory
+if ((Test-DawPackageReplacement $manifest) -and -not $SkipCopy) {
+    Write-Warning 'Este paquete substitúe as contas que teñan outro: ao activalas perden todo o que haxa en WSL (código e bases de datos), sen copia. Para que non, -ReplaceAccounts:$false.'
+}
 
 Write-Host "2. Diagnóstico da aula $Classroom" -ForegroundColor Cyan
 # Hashtable e non [ordered]: nun [ordered], $rows[3] é a posición 3, non o posto 3.
@@ -317,4 +330,5 @@ $pending = @($report | Where-Object { $_.Verify -in @('Sen alumno','Sen activar'
 if ($pending.Count) {
     Write-Host ("Sen verificar (sen alumno ou sen activar): {0}. O alumno activa DAW Dev no menú Inicio ou con daw-activate; despois, -Verify -SkipCopy." -f ($pending -join ', '))
 }
+if (-not $SkipCopy) { Write-Host "Contas ao día e atrasadas: .\manage.ps1 -Action Status -Classroom $Classroom -Number $($numbers -join ',') | ForEach-Object Data | Format-Table Computer, User, State, Behind" }
 return $report

@@ -23,6 +23,8 @@ O despregamento do 18/11/2026 na aula 34 descríbese en [despregamento na aula 3
    - **En aulas de uso exclusivo:** Só engadindo `-AutoStart` a `CopyPackage` se activa a entrada `Run` en Windows para que cada alumno importe automaticamente a súa distribución no primeiro inicio de sesión.
 6. Cada conta ten a distribución `linux`, co usuario **`ad`**: no seu home, o código web en `~/html`, os datos das tarefas en `~/data` e Angular en `~/angular`, e a contorna oculta en `~/.daw`. O acceso directo **«DAW - Web»** do Escritorio abre `~/html`. Desde PowerShell ou CMD, o alumno pode usar os lanzadores `daw-*` sen elevación.
 
+7. Cando o profesor copia un paquete novo, as contas que aínda teñen o anterior non arrancan: as ordes `daw-*` piden `daw-activate`. A acción `Status` di que contas faltan. Véxase [Que contas están ao día](actualizacion-aula.md#que-contas-están-ao-día).
+
 As distribucións WSL son **por conta Windows e por equipo**: instalar a distribución como administrador non a instala
 nas contas do alumnado. Se un alumno cambia de equipo, nese equipo terá outra copia. Os datos e o código
 non se sincronizan entre equipos; usa Git ou copias de seguridade.
@@ -189,6 +191,10 @@ administradores poden cambiar ese directorio. O profesor precisa Internet, WSL2 
    Só descarga o que falta. Se algo non se pode engadir, avisa e continúa. `-SkipPrepare` usa o
    paquete tal como está.
 4. `CopyPackage` neles, de 5 en 5 (`-ThrottleLimit`), co SHA256 de cada ficheiro comprobado no posto.
+   Renova tamén os lanzadores das contas xa activadas: desde ese momento, `daw-start` e `daw-code`
+   non arrancan unha conta que non teña o que trae o paquete. Con `-ReplaceAccounts`, as contas
+   doutro modelo substitúense ao activar, **sen copiar nada**
+   ([receita 6](actualizacion-aula.md#receita-6-modelo-novo-para-todas-as-contas-build-packageps1)).
 5. Con `-Verify`, executa `Verify` na conta conectada de cada posto: comproba o paquete da
    distribución, Docker, o proxecto, os lanzadores, `daw-start-db` con `http://localhost/`,
    `daw-start-doc` cos portos 8080, 5042 e 8088, e VS Code Server. Usa os lanzadores da conta e,
@@ -219,6 +225,9 @@ elevar, activa DAW Dev como o alumnado e compróbao con:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\DAW-Dev\verify-user.ps1
 ```
 
+Un paquete preparado para a aula con `-ReplaceAccounts` non borra aquí a distribución do profesor:
+`install-package.ps1` non herda a opción, que hai que indicar tamén nesta orde.
+
 Nese equipo, a distribución nova chámase `linux`: unha Debian persoal consérvase. Os portos 80,
 8080, 8081, 3306, 5042 e 8088 deben estar libres en Windows.
 
@@ -244,12 +253,14 @@ Se xa está conectado o alumno, non necesita pechar sesión:
 ```
 
 A tarefa usa `LogonType Interactive` e `RunLevel Limited`: non pide contrasinais nin usa SYSTEM.
-O comando espera o resultado do GUID e SID da solicitude actual, con timeout e comprobación de erros. **Status** mostra o último informe por perfil, coa súa data e RequestId; non confundir un rexistro histórico cunha instalación nova.
+O comando espera o resultado do GUID e SID da solicitude actual, con timeout e comprobación de erros. Como **Activar DAW Dev**, aplica despois os ficheiros do proxecto.
+
+**Status** compara cada conta de cada posto co paquete, sen que estea conectada: `State` di se está ao día e `Behind`, que lle falta ([significado](actualizacion-aula.md#que-contas-están-ao-día)). Os demais campos son do último informe da activación, coa súa data e RequestId; non confundir un rexistro histórico cunha instalación nova.
 Os rexistros por usuario están en `%LOCALAPPDATA%\DAW-Dev\install.log` e `install-state.json`.
 Para executalo manualmente, na conta do alumno:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\DAW-Dev\install-user.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\DAW-Dev\activate.ps1
 ```
 
 ### Xestión en aulas compartidas con outros módulos (Activación baixo demanda)
@@ -265,7 +276,8 @@ Nas aulas que se comparten con outros ciclos ou materias onde o resto do alumnad
 Repetir o instalador co mesmo paquete conserva a distribución e o traballo. Se a conta ten a distribución
 doutro paquete, detense: `-Reinstall` (en `InstallUser`, ou `daw-activate -Reinstall` no alumno) elimínaa
 con todo o seu contido e importa a nova. Como coa instalación anterior, copia antes a raíz web en
-`Documentos\DAW-Dev-www-<data>-linux` e despois cópiaa no `~/html` novo. Para levar cambios aos proxectos sen reinstalar está a acción seguinte.
+`Documentos\DAW-Dev-www-<data>-linux` e despois cópiaa no `~/html` novo. Se o paquete se despregou
+con `-ReplaceAccounts`, a activación substitúea soa, sen `-Reinstall` e sen copiar nada. Para levar cambios aos proxectos sen reinstalar está a acción seguinte.
 
 ### Actualizar os ficheiros dos proxectos xa importados
 
@@ -676,7 +688,8 @@ control administrativo **dentro desta distribución**, como explica a documentac
 O alumno debe parar a contorna antes de pechar sesión. Evita deixar dous usuarios executando servizos
 simultaneamente no mesmo Windows: os portos locais son compartidos e poderían entrar en conflito.
 Non se configura autoinicio dos contedores ao iniciar Windows nin se usa `down -v` ou `prune` nos scripts
-de usuario. Só a activación elimina distribucións: a do modelo anterior e, con `-Reinstall`, a propia.
+de usuario. Só a activación elimina distribucións: a do modelo anterior e, con `-Reinstall` ou cun
+paquete despregado con `-ReplaceAccounts`, a propia.
 
 ## 6. Apagado remoto da aula desde o posto do profesor
 

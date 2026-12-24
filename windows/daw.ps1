@@ -13,6 +13,8 @@ $PackageDirectory = $null
 $SkipVSCode = $false
 # daw-activate: substitúe a distribución doutro paquete e borra todo o seu contido.
 $Reinstall = $false
+# daw-start*, daw-code*: abre igualmente unha conta da aula atrasada, para sacar o que haxa nela.
+$Force = $false
 $extraArgs = @()
 
 $rawArgs = @($args)
@@ -56,6 +58,7 @@ while ($i -lt $rawArgs.Count) {
         '-container'        { $Container = & $readSwitch }
         '-skipvscode'       { $SkipVSCode = & $readSwitch }
         '-reinstall'        { $Reinstall = & $readSwitch }
+        '-force'            { $Force = & $readSwitch }
         default {
             if ($i -eq 0 -and -not $a.StartsWith('-')) { $Action = $a }
             else { $extraArgs += $a }
@@ -320,6 +323,33 @@ function Wait-DawDocker {
     if ($LASTEXITCODE -ne 0) { throw 'Docker did not start in WSL. Ask the teacher to check the Docker service.' }
 }
 
+function Test-DawAccountCurrent {
+    # Na aula, a conta ten que ter o que trae o paquete do equipo: senón, arrancaría os contedores e a
+    # configuración anteriores coma se fosen os novos. Se non o ten, di que facer e devolve $false. Sen
+    # paquete, ou cunha distribución que non saíu del (unha instalación persoal), non hai que comparar.
+    $module = "$classroomPackage\daw-classroom.psm1"
+    if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { return $true }
+    try {
+        Import-Module $module -Force
+        if (-not (Get-Command Get-DawAccountStatus -ErrorAction SilentlyContinue)) { return $true }
+        $account = Get-DawAccountStatus -Distribution $Distribution -PackageDirectory $classroomPackage
+    } catch {
+        Write-Warning "Non se puido comprobar se DAW Dev está ao día nesta conta: $($_.Exception.Message)"
+        return $true
+    }
+    if ($account.Current -or -not $account.Activated) { return $true }
+    if ($account.OtherPackage) {
+        $activate = if ($account.ReplaceAccounts) { 'daw-activate' } else { 'daw-activate -Reinstall' }
+        Write-Host 'Esta conta ten unha versión anterior de DAW Dev: este equipo xa ten a nova.' -ForegroundColor Yellow
+        Write-Host '1. Garda fóra de WSL o que queiras conservar: daw-web-root -Open abre o código; daw-start-all -Force arranca as bases de datos, para exportalas.'
+        Write-Host "2. Executa $activate`: BORRA todo o que hai agora en WSL (código, datos e bases de datos) e instala a versión nova."
+    } else {
+        Write-Host "DAW Dev non está ao día nesta conta. Falta: $($account.Behind -join ', ')." -ForegroundColor Yellow
+        Write-Host 'Executa daw-activate e repite a orde. Tarda uns minutos, e conserva o teu código e as túas bases de datos.'
+    }
+    return $false
+}
+
 # Repón os lanzadores daw-* que falten e o PATH, sen tocar os existentes: unha instalación
 # anterior recibe así as ordes novas (como daw-activate) ao usar calquera delas.
 $launcherInstaller = Join-Path $PSScriptRoot 'install-daw-commands.ps1'
@@ -331,6 +361,10 @@ if ($env:USERPROFILE -and -not $env:DAW_SKIP_LAUNCHER_REPAIR -and (Test-Path -Li
     catch { Write-Warning "Could not restore the missing daw-* launchers: $($_.Exception.Message)" }
 }
 
+# As ordes que arrancan ou abren a contorna. As demais (parar, ver o estado, abrir os ficheiros...)
+# funcionan sempre: fan falta para gardar o traballo antes de activar.
+if (-not $Force -and $Action -match '^(start|code|laravel-new)' -and -not ($Action -eq 'laravel-new' -and @($extraArgs) -match '^(-h|--help)$') -and -not (Test-DawAccountCurrent)) { exit 1 }
+
 $dawAction = $null
 switch ($Action.ToLowerInvariant()) {
     { $_ -in 'help', '--help' } {
@@ -340,6 +374,8 @@ switch ($Action.ToLowerInvariant()) {
         Write-Output '       daw-shell | daw-wsl-shell | daw-laravel-new | daw-web-root [-Open] | daw-activate | daw-help'
         Write-Output '  daw-activate: install or update the classroom setup from its deployed package.'
         Write-Output '                -Reinstall replaces a distribution from another package and deletes all its files.'
+        Write-Output '                In the classroom, daw-start* and daw-code* ask for it when this account is out of date;'
+        Write-Output '                add -Force to open it anyway and take your work out.'
         Write-Output '  daw-start: start only the backend (PHP and Apache) without starting dependencies.'
         Write-Output '  daw-start-all: start backend, db (MariaDB) and db-admin (phpMyAdmin).'
         Write-Output '  daw-start-db: start MariaDB and the backend together.'

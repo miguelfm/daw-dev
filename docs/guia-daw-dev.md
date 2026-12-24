@@ -27,11 +27,11 @@ fai o mesmo desde PowerShell ou CMD. Se o menú Inicio aínda non amosa a
 entrada, abre `C:\DAW-Dev` no Explorador de ficheiros e fai dobre clic en
 **Activar DAW Dev.cmd**.
 
-Repetir a activación co mesmo paquete actualiza as ordes e os ficheiros do
-proxecto conservando o teu traballo e as bases de datos. Se xa tes a
-distribución `linux` co proxecto en `~/daw` ou `~/workspace`, a activación move
-os cartafoles á disposición descrita abaixo. Se a activación indica que `linux`
-procede doutro paquete, fala co docente antes de reinstalar.
+Cando o docente actualiza DAW Dev no equipo, `daw-start`, `daw-code` e as demais
+ordes que abren a contorna non arrancan a versión anterior: din que falta e
+piden `daw-activate`. Case sempre a activación conserva o teu traballo e as
+bases de datos. Se a mensaxe di que **BORRA** o que hai en WSL, garda antes o que
+queiras conservar (véxase [Problemas habituais](#problemas-habituais)).
 
 ### Na casa (Linux)
 
@@ -277,6 +277,21 @@ Para depurar unha petición con Xdebug desde VS Code dentro do contedor:
   comproba que `~/.local/bin` está no `PATH` ou volve executar
   `./scripts/install-daw-commands.sh`. Na aula (Windows), escolle **DAW Dev →
   Activar DAW Dev** no menú Inicio.
+- **`daw-start` ou `daw-code` din que DAW Dev non está ao día (aula).** Executa
+  `daw-activate` e repite a orde: tarda uns minutos e conserva o teu código e as
+  túas bases de datos.
+- **`daw-start` ou `daw-code` din que a conta ten unha versión anterior e que
+  `daw-activate` BORRA o que hai en WSL (aula).** O docente instalou unha
+  contorna nova, que substitúe a túa enteira: código, datos, Angular e bases de
+  datos. Primeiro garda fóra o que queiras conservar:
+  - o código, con `daw-web-root -Open`, que abre o cartafol no Explorador. Os
+    datos e os proxectos de Angular están ao lado, en
+    `\\wsl.localhost\linux\home\ad`;
+  - as bases de datos: `daw-start-all -Force` arranca a contorna anterior, e
+    phpMyAdmin (`http://localhost:8081`) expórtaas.
+
+  Despois executa a orde que di a mensaxe. Ata que o fagas, non abras os proxectos
+  desde a lista de recentes de VS Code: arrancaría a contorna anterior.
 - **A activación na aula remata cun erro.** Avisa ao docente. En
   `%LOCALAPPDATA%\DAW-Dev` están `install.log` e `project.log`.
 - **VS Code queda en «Retrying to download VS Code Server» (Windows/aula).** O

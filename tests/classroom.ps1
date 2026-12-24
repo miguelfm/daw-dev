@@ -42,6 +42,37 @@ function Test([string]$Name,[scriptblock]$Body){
     $script:Count++
     Write-Host "PASS $Name"
 }
+# Un paquete da aula cos lanzadores do repositorio, a revisión do proxecto e a imaxe de PHP indicadas.
+function New-TestPackage([string]$Directory,[string]$Model='model',[string]$WebImage,[string]$Revision=('1'*64)){
+    New-Item -ItemType Directory -Path (Join-Path $Directory 'project') -Force|Out-Null
+    $hashes=[ordered]@{}
+    foreach($name in Get-DawSetupFiles){
+        $folder=if($name -in @(Get-DawLauncherFiles)){'windows'}else{'windows/classroom'}
+        $target=Join-Path $Directory $name
+        Copy-Item -LiteralPath (Join-Path $script:Repo "$folder/$name") -Destination $target -Force
+        $hashes[$name]=(Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
+    }
+    $image=Join-Path $Directory 'linux.tar.gz';[IO.File]::WriteAllText($image,$Model)
+    $manifest=[ordered]@{Schema=2;Marker='daw-dev-v2';LinuxUser='ad';LinuxProjectPath='/home/ad/.daw';Image='linux.tar.gz';Sha256=(Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash;ScriptSha256=[pscustomobject]$hashes}
+    if($WebImage){
+        $archive=Join-Path $Directory 'daw-php.tar.gz';[IO.File]::WriteAllText($archive,$WebImage)
+        $manifest.Images=@([pscustomobject]@{File='daw-php.tar.gz';Name='ghcr.io/miguelfm/daw-php:8.6';Sha256=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash})
+    }
+    Write-DawState (Join-Path $Directory 'manifest.json') $manifest
+    Write-DawState (Join-Path $Directory 'project/project.json') @{Revision=$Revision}
+    Assert-DawPackage $Directory
+}
+# O que deixa a activación dese paquete nun perfil de Windows.
+function New-TestAccount([string]$UserProfile,[string]$Package){
+    $state=Get-DawStateDirectory $UserProfile
+    New-Item -ItemType Directory -Path (Join-Path $state 'launcher') -Force|Out-Null
+    $manifest=Get-Content -LiteralPath (Join-Path $Package 'manifest.json') -Raw|ConvertFrom-Json
+    foreach($name in Get-DawLauncherFiles){Copy-Item -LiteralPath (Join-Path $Package $name) -Destination (Join-Path $state 'launcher') -Force}
+    Set-Content -LiteralPath (Join-Path $state 'linux.sha256') $manifest.Sha256
+    Write-DawState (Join-Path $state 'install-state.json') @{Schema=2;User="AULA\$(Split-Path -Leaf $UserProfile)";Distribution='linux';Success=$true;Error=$null;Phase='Completed';CodeServer='Ready abc'}
+    Write-DawState (Join-Path $state 'project-state.json') @{Schema=2;Distribution='linux';Success=$true;Revision=(Get-Content -LiteralPath (Join-Path $Package 'project/project.json') -Raw|ConvertFrom-Json).Revision;WebImageSha256=$(if($manifest.PSObject.Properties['Images']){$manifest.Images[0].Sha256})}
+    $state
+}
 # Lanzadores de Windows segundo o propio instalador: as probas non repiten a lista nin a súa conta.
 function Get-LauncherNames{
     $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Repo 'windows/install-daw-commands.ps1'),[ref]$null,[ref]$null)
@@ -269,12 +300,280 @@ exit 0
         $t=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/classroom/install-user.ps1'))
         $package=$t.IndexOf('Assert-DawPackage $PackageDirectory');$legacy=$t.IndexOf('Remove-DawLegacyInstall');$check=$t.IndexOf('Test-DawModelMarker $Distribution')
         Assert ($package -gt 0 -and $package -lt $legacy -and $legacy -lt $check)
-        $refuse=$t.IndexOf('elseif(-not $Reinstall){throw');$remove=$t.IndexOf('Remove-DawDistribution $Distribution')
+        $refuse=$t.IndexOf("if(`$plan -eq 'Refuse'){throw");$remove=$t.IndexOf('Remove-DawDistribution $Distribution')
         Assert ($refuse -gt $check -and $remove -gt $refuse) 'Another package must be refused before any removal'
         $backup=$t.IndexOf('Backup-DawWebRoot $Distribution');$import=$t.IndexOf("'--import'");$restore=$t.IndexOf('Restore-DawPendingWebRoot')
         Assert ($refuse -lt $backup -and $backup -lt $remove -and $remove -lt $import -and $import -lt $restore) 'Copy, remove, import and restore, in this order'
-        Assert ($t.Contains('if($origin -eq $manifest.Sha256 -and -not $Reinstall){$import=$false}')) 'The same package must keep the distribution'
+        Assert ($t.Contains("elseif(`$plan -eq 'Keep'){`$import=`$false}")) 'The same package must keep the distribution'
+        # The records of the removed distribution cannot make the new one look up to date.
+        $forget=$t.IndexOf('foreach($path in $originPath,(Join-Path $stateDir $stateFiles.Project))')
+        Assert ($remove -lt $forget -and $forget -lt $import) 'Forget the previous records before importing'
         foreach($f in Get-ChildItem (Join-Path $script:Repo 'windows') -Recurse -Include *.ps1){Assert (-not([IO.File]::ReadAllText($f.FullName).Contains('--unregister'))) "$($f.Name) unregisters outside the module"}
+    }
+    Test 'only a package deployed with -ReplaceAccounts replaces the accounts of another one, without a copy' {
+        $dir=Join-Path $script:Temp 'replace-package'
+        $manifest=New-TestPackage $dir
+        $old='0'*64
+        Assert ((Get-DawInstallPlan $manifest.Sha256 $manifest) -eq 'Keep' -and (Get-DawInstallPlan $old $manifest) -eq 'Refuse' -and (Get-DawInstallPlan '' $manifest) -eq 'Refuse')
+        Set-DawPackageReplacement $dir $true
+        $manifest=Assert-DawPackage $dir
+        Assert ((Get-DawInstallPlan $manifest.Sha256 $manifest) -eq 'Keep') 'The same package always keeps the work'
+        Assert ((Get-DawInstallPlan $old $manifest) -eq 'Discard' -and (Get-DawInstallPlan '' $manifest) -eq 'Discard')
+        Assert ((Get-DawInstallPlan $old $manifest -Reinstall) -eq 'Replace' -and (Get-DawInstallPlan $manifest.Sha256 $manifest -Reinstall) -eq 'Replace') '-Reinstall keeps copying the web root'
+        # It is an option of the package: updating its scripts or images keeps it.
+        Update-DawPackage $dir (Join-Path $script:Repo 'windows/classroom')
+        $archive=Join-Path $script:Temp 'replace-daw-php.tar.gz';[IO.File]::WriteAllText($archive,'php')
+        $null=Add-DawPackageImage $dir $archive 'ghcr.io/miguelfm/daw-php:8.6'
+        Assert (Test-DawPackageReplacement (Assert-DawPackage $dir)) 'The option was lost'
+        Set-DawPackageReplacement $dir $false
+        Assert ((Get-DawInstallPlan $old (Assert-DawPackage $dir)) -eq 'Refuse')
+        foreach($value in 'true',1,$null){Assert (-not(Test-DawPackageReplacement ([pscustomobject]@{ReplaceAccounts=$value}))) "Accepted: $value"}
+        # The previous DAW-Aula distribution follows the same rule.
+        $t=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/classroom/install-user.ps1'))
+        Assert ($t.Contains('$withoutBackup=(Test-DawPackageReplacement $manifest) -and -not $Reinstall') -and $t.Contains('Remove-DawLegacyInstall -PendingRestore $pendingRestore -WithoutBackup:$withoutBackup'))
+        Assert ($t.IndexOf("if(`$plan -eq 'Discard')") -lt $t.IndexOf('Backup-DawWebRoot $Distribution')) 'Discard must skip the copy'
+        # The package of the classroom cannot delete the distribution of the teacher by itself.
+        $local=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/classroom/install-package.ps1'))
+        $copy=$local.IndexOf('Copy-DawPackageFiles $PackageDirectory');$option=$local.IndexOf('Set-DawPackageReplacement (Get-DawPackageDirectory) $ReplaceAccounts.IsPresent');$complete=$local.IndexOf('Complete-DawPackage')
+        Assert ($copy -gt 0 -and $copy -lt $option -and $option -lt $complete) 'install-package.ps1 needs its own -ReplaceAccounts'
+    }
+    Test 'install-user.ps1 deletes a distribution only when it must, and copies the web root before unless told not to' {
+        # The real installer and module; only Windows (the identity) and wsl.exe are simulated.
+        $package=Join-Path $script:Temp 'install-run'
+        $null=New-TestPackage $package
+        $identity='[Security.Principal.WindowsIdentity]::GetCurrent()';$principal='New-Object Security.Principal.WindowsPrincipal($identity)'
+        $text=[IO.File]::ReadAllText((Join-Path $package 'install-user.ps1'))
+        Assert ($text.Contains($identity) -and $text.Contains($principal)) 'The identity is no longer read this way: adapt the test'
+        $text=$text.Replace($identity,"[pscustomobject]@{Name='AULA\ana';User=[pscustomobject]@{Value='S-1-5-21-1'};IsSystem=`$false}").Replace($principal,"[pscustomobject]@{}|Add-Member ScriptMethod IsInRole {`$false} -PassThru")
+        [IO.File]::WriteAllText((Join-Path $package 'install-user.ps1'),$text,(New-Object Text.UTF8Encoding($true)))
+        [IO.File]::WriteAllText((Join-Path $package 'install-daw-commands.ps1'),'param($Distribution,$LinuxProjectPath,$LinuxUser) $null=$global:DawTestWsl.Calls.Add("launchers $Distribution")')
+        $simulated=@'
+function Invoke-DawNative {
+    param([string]$File,[string[]]$Arguments,[int]$TimeoutSeconds=900)
+    $wsl=$global:DawTestWsl;$line=$Arguments -join ' '
+    if($line -match '^--list'){return @($wsl.Distributions)}
+    if($line -match '^--import (\S+) '){$name=$Matches[1];$null=$wsl.Calls.Add("import $name");$null=$wsl.Distributions.Add($name);return}
+    if($line -match '^--unregister (\S+)$'){$name=$Matches[1];$null=$wsl.Calls.Add("delete $name");$wsl.Distributions.Remove($name);return}
+    if($line -match '^-d (\S+) .* cat /etc/(\S+)$'){if($Matches[1] -eq 'linux'){return $wsl.Marker};return 'daw-aula-v1'}
+    if($line -match '(?s)^-d (\S+) .* daw-(backup|restore) '){$null=$wsl.Calls.Add("$($Matches[2]) $($Matches[1])");return 'copied'}
+}
+function Get-DawDocumentsDirectory {'C:\Users\ana\Documents'}
+function New-DawShortcut {param($Distribution) 'shortcut'}
+
+'@.Replace("`r",'')
+        $module=Join-Path $package 'daw-classroom.psm1'
+        [IO.File]::WriteAllText($module,[IO.File]::ReadAllText($module).Replace('Export-ModuleMember',$simulated+'Export-ModuleMember'),(New-Object Text.UTF8Encoding($true)))
+        $path=Join-Path $package 'manifest.json';$manifest=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
+        foreach($name in Get-DawSetupFiles){$manifest.ScriptSha256.$name=(Get-FileHash -LiteralPath (Join-Path $package $name) -Algorithm SHA256).Hash}
+        Write-DawState $path $manifest
+        $same=$manifest.Sha256;$other='0'*64
+        $savedData=$env:LOCALAPPDATA;$savedUtf8=$env:WSL_UTF8
+        try{
+            $n=0
+            foreach($case in @(
+                @{Name='first time';Has=@();Origin='';Calls='import linux,launchers linux'},
+                @{Name='same package';Has=@('linux');Origin=$same;Calls='launchers linux';Kept=$true},
+                @{Name='same package, with the option';Has=@('linux');Origin=$same;Replace=$true;Calls='launchers linux';Kept=$true},
+                @{Name='another package';Has=@('linux');Origin=$other;Calls='';Kept=$true;Error='procede doutro paquete'},
+                @{Name='another package, with the option';Has=@('linux');Origin=$other;Replace=$true;Calls='delete linux,import linux,launchers linux'},
+                @{Name='another package, -Reinstall';Has=@('linux');Origin=$other;Reinstall=$true;Calls='backup linux,delete linux,import linux,restore linux,launchers linux'},
+                @{Name='another package, with the option and -Reinstall';Has=@('linux');Origin=$other;Replace=$true;Reinstall=$true;Calls='backup linux,delete linux,import linux,restore linux,launchers linux'},
+                @{Name='DAW-Aula';Has=@('Debian');Origin='';Calls='backup Debian,delete Debian,import linux,restore linux,launchers linux'},
+                @{Name='DAW-Aula, with the option';Has=@('Debian');Origin='';Replace=$true;Calls='delete Debian,import linux,launchers linux'},
+                @{Name='DAW-Aula, with the option and -Reinstall';Has=@('Debian');Origin='';Replace=$true;Reinstall=$true;Calls='backup Debian,delete Debian,import linux,restore linux,launchers linux'},
+                @{Name='a personal distribution called linux';Has=@('linux');Origin='';Replace=$true;Marker='other';Calls='';Kept=$true;Error='non é de DAW Dev'}
+            )){
+                $env:LOCALAPPDATA=Join-Path $script:Temp ('install-run-'+(++$n))
+                $state=Join-Path $env:LOCALAPPDATA 'DAW-Dev';New-Item -ItemType Directory -Path $state -Force|Out-Null
+                if($case.Origin){Set-Content -LiteralPath (Join-Path $state 'linux.sha256') $case.Origin}
+                Write-DawState (Join-Path $state 'project-state.json') @{Success=$true}
+                Set-DawPackageReplacement $package ([bool]$case.Replace)
+                $global:DawTestWsl=[pscustomobject]@{Distributions=[Collections.ArrayList]@($case.Has);Calls=[Collections.ArrayList]@();Marker=$(if($case.Marker){$case.Marker}else{'daw-dev-v2'})}
+                $message=''
+                try{$out=& (Join-Path $package 'install-user.ps1') -SkipVSCode -Reinstall:([bool]$case.Reinstall)}catch{$message=$_.Exception.Message}
+                if($case.Error){Assert ($message -match $case.Error) "$($case.Name): $message"}else{Assert (-not $message) "$($case.Name): $message"}
+                Assert ((@($global:DawTestWsl.Calls) -join ',') -eq $case.Calls) "$($case.Name): $(@($global:DawTestWsl.Calls) -join ',')"
+                $origin=if(Test-Path -LiteralPath (Join-Path $state 'linux.sha256')){(Get-Content -LiteralPath (Join-Path $state 'linux.sha256') -Raw).Trim()}else{''}
+                Assert ($origin -eq $(if($case.Error){$case.Origin}else{$same})) "$($case.Name): origin $origin"
+                # A new distribution needs its project files: the previous record does not count.
+                Assert ((Test-Path -LiteralPath (Join-Path $state 'project-state.json')) -eq [bool]$case.Kept) "$($case.Name): project-state.json"
+                $record=Get-Content -LiteralPath (Join-Path $state 'install-state.json') -Raw|ConvertFrom-Json
+                Assert ($record.Phase -eq 'Completed' -and $record.Success -eq (-not $case.Error)) "$($case.Name): $($record|ConvertTo-Json -Compress)"
+                Assert (@($record.WebBackups).Count -eq $(if($case.Calls -match 'backup'){1}else{0})) "$($case.Name): backups"
+                if($case.Replace -and $case.Origin -eq $other -and -not $case.Reinstall){Assert ("$out" -match 'sen copiar') "$($case.Name): $out"}
+            }
+        }finally{
+            $env:LOCALAPPDATA=$savedData;$env:WSL_UTF8=$savedUtf8
+            Remove-Variable DawTestWsl -Scope Global -ErrorAction SilentlyContinue
+        }
+    }
+    Test 'an account is compared with the package of the computer from their records, without WSL' {
+        & $script:M {function script:Invoke-DawNative {throw 'WSL must not start'}}
+        $package=Join-Path $script:Temp 'status-package';$userProfile=Join-Path $script:Temp 'status-user'
+        $null=New-TestPackage $package -WebImage 'php 1'
+        $state=Get-DawStateDirectory $userProfile
+        $check={Get-DawAccountStatus $state 'linux' $package}
+        $r=& $check
+        Assert (-not $r.Activated -and -not $r.Current -and $r.Behind.Count -eq 0) 'Without records it was never activated'
+        $null=New-TestAccount $userProfile $package
+        $r=& $check
+        Assert ($r.Activated -and $r.Current -and $r.Behind.Count -eq 0) ($r|ConvertTo-Json -Compress)
+        # Each kind of update of the package.
+        $null=New-TestPackage $package -WebImage 'php 1' -Revision ('2'*64)
+        $r=& $check;Assert (-not $r.Current -and ($r.Behind -join ',') -eq 'ficheiros do proxecto' -and -not $r.OtherPackage) ($r.Behind -join ',')
+        $null=New-TestPackage $package -WebImage 'php 2'
+        $r=& $check;Assert (-not $r.Current -and ($r.Behind -join ',') -eq 'imaxe de PHP') ($r.Behind -join ',')
+        $null=New-TestPackage $package
+        Assert ((& $check).Current) 'The image inside the model is not compared'
+        $null=New-TestPackage $package -WebImage 'php 1'
+        Add-Content -LiteralPath (Join-Path $state 'launcher/daw.ps1') '# old'
+        $r=& $check;Assert (($r.Behind -join ',') -eq 'lanzadores') ($r.Behind -join ',')
+        $null=New-TestAccount $userProfile $package
+        $null=New-TestPackage $package -Model 'model 2' -Revision ('2'*64)
+        $r=& $check;Assert ($r.OtherPackage -and -not $r.ReplaceAccounts -and ($r.Behind -join ',') -eq 'distribución') ($r.Behind -join ',')
+        Set-DawPackageReplacement $package $true
+        Assert ((& $check).ReplaceAccounts)
+        # A failed or interrupted update, one for another distribution, or a record from before WebImageSha256.
+        $null=New-TestPackage $package -WebImage 'php 1'
+        $path=Join-Path $state 'project-state.json';$good=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
+        foreach($case in @{Success=$false},@{Distribution='linux-proba'}){
+            $bad=$good.PSObject.Copy();foreach($key in $case.Keys){$bad.$key=$case[$key]}
+            Write-DawState $path $bad
+            $r=& $check;Assert (($r.Behind -join ',') -eq 'ficheiros do proxecto,imaxe de PHP') "$($case.Keys): $($r.Behind -join ',')"
+        }
+        $bad=$good.PSObject.Copy();$bad.PSObject.Properties.Remove('WebImageSha256');Write-DawState $path $bad
+        Assert (((& $check).Behind -join ',') -eq 'imaxe de PHP')
+        [IO.File]::WriteAllText($path,'{"Success":tr')
+        Assert (-not (& $check).Current) 'A torn record is not up to date'
+        Remove-Item -LiteralPath $path
+        Assert (-not (& $check).Current) 'A distribution without the project files is not up to date'
+        # CopyPackage without the project files yet: there is nothing to compare them with.
+        Remove-Item -LiteralPath (Join-Path $package 'project/project.json')
+        Assert ((& $check).Current)
+        # The copy leaves the manifest for the end: until then the accounts match the previous package.
+        $files=@(Get-DawPackageFiles (Assert-DawPackage $package))
+        Assert ($files[-1] -eq 'manifest.json' -and @($files -eq 'manifest.json').Count -eq 1) ($files -join ',')
+    }
+    Test 'Status tells which accounts are up to date and what the others lack' {
+        $package=Join-Path $script:Temp 'report-package';$users=Join-Path $script:Temp 'report-users'
+        $null=New-TestPackage $package -WebImage 'php 1'
+        foreach($name in 'ana','brais'){$null=New-TestAccount (Join-Path $users $name) $package}
+        Set-Content -LiteralPath (Join-Path (Get-DawStateDirectory (Join-Path $users 'brais')) 'linux.sha256') ('0'*64)
+        $failed=Get-DawStateDirectory (Join-Path $users 'carme');New-Item -ItemType Directory -Path $failed -Force|Out-Null
+        Write-DawState (Join-Path $failed 'install-state.json') @{User='AULA\carme';Distribution='linux';Success=$false;Error='disco cheo'}
+        New-Item -ItemType Directory -Path (Join-Path $users 'duarte/AppData/Local/DAW-Aula'),(Join-Path $users 'eva') -Force|Out-Null
+        & $script:M {
+            param($package,$users)
+            $script:Package=$package;$script:Users=$users
+            function script:Get-DawPackageDirectory {$script:Package}
+            function script:Get-CimInstance {param($ClassName) foreach($name in 'ana','brais','carme','duarte','eva'){[pscustomobject]@{LocalPath=(Join-Path $script:Users $name);Special=$false}};[pscustomobject]@{LocalPath='/sys';Special=$true}}
+        } $package $users
+        $rows=@(Get-DawAccountReport)
+        $text=@($rows|ForEach-Object {"$($_.User)|$($_.State)|$($_.Behind)|$($_.Error)"}) -join ';'
+        Assert ($text -eq 'AULA\ana|Ao día||;AULA\brais|Atrasada|distribución|;AULA\carme|Sen rematar||disco cheo;duarte|Anterior||') $text
+        Assert ($rows[0].CodeServer -eq 'Ready abc' -and $rows[0].Success -eq $true -and $rows[0].PSObject.Properties['Computer'] -and $rows[0].Profile -like '*ana')
+        $t=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/classroom/manage.ps1'))
+        $status=$t.Substring($t.IndexOf("'Status' {"))
+        Assert ($status.IndexOf('Import-DawRemoteModule $session') -lt $status.IndexOf('Get-DawAccountReport')) 'The computer may still have an older module'
+    }
+    Test 'manage.ps1 -Action Status reads every computer and warns about those that do not answer' {
+        $users=Join-Path $script:Temp 'manage-status'
+        New-Item -ItemType Directory -Path (Join-Path $users 'duarte/AppData/Local/DAW-Aula'),(Join-Path $users 'eva') -Force|Out-Null
+        $savedTemp=$env:TEMP
+        # As in a remote session: the block runs apart, with the module that the teacher sends.
+        function New-PSSession {param($ComputerName,$Authentication) if($ComputerName -like '*EQ02.*'){throw 'sen resposta'};[pscustomobject]@{Name=$ComputerName}}
+        function Invoke-Command {param($Session,[scriptblock]$ScriptBlock,$ArgumentList) & $ScriptBlock @ArgumentList}
+        function Remove-PSSession {param($Session)}
+        $global:DawTestUsers=$users
+        function global:Get-CimInstance {param($ClassName) foreach($name in 'duarte','eva'){[pscustomobject]@{LocalPath=(Join-Path $global:DawTestUsers $name);Special=$false}}}
+        try{
+            $env:TEMP=$script:Temp
+            $all=@(& (Join-Path $script:Repo 'windows/classroom/manage.ps1') -Action Status -Classroom 31 -Number 1,2 3>&1)
+        }finally{
+            $env:TEMP=$savedTemp
+            Remove-Item Function:\Get-CimInstance;Remove-Variable DawTestUsers -Scope Global
+            Get-Module 'daw-classroom-*'|Remove-Module
+        }
+        $warnings=@($all|Where-Object {$_ -is [Management.Automation.WarningRecord]});$results=@($all|Where-Object {$_ -isnot [Management.Automation.WarningRecord]})
+        Assert ($results.Count -eq 2 -and $results[0].Success -and -not $results[1].Success) ($results|ConvertTo-Json -Depth 3)
+        $rows=@($results|ForEach-Object Data)
+        Assert ((@($rows|Where-Object {$_}|ForEach-Object {"$($_.User) $($_.State)"}) -join ',') -eq 'duarte Anterior') ($rows|ConvertTo-Json)
+        Assert ($warnings.Count -eq 1 -and "$($warnings[0])" -match 'A31EQ02\..*sen resposta') "$warnings"
+        Assert (@(Get-ChildItem -LiteralPath $script:Temp -Filter 'daw-classroom-*.psm1').Count -eq 0) 'The module sent to the computer must be removed'
+    }
+    Test 'CopyPackage renews the launchers of the activated accounts, never those of a personal install' {
+        $package=Join-Path $script:Temp 'launchers-package';$users=Join-Path $script:Temp 'launchers-users'
+        $null=New-TestPackage $package
+        $launcher=@{}
+        foreach($name in 'ana','persoal'){
+            $state=New-TestAccount (Join-Path $users $name) $package
+            $launcher[$name]=Join-Path $state 'launcher/daw.ps1'
+            [IO.File]::WriteAllText($launcher[$name],"previous $name")
+        }
+        Remove-Item -LiteralPath (Join-Path (Get-DawStateDirectory (Join-Path $users 'persoal')) 'linux.sha256')
+        # An account that never repeated the activation since DAW-Aula, with the launcher of then.
+        $old=Join-Path $users 'duarte/AppData/Local/daw-dev-launcher'
+        New-Item -ItemType Directory -Path $old,(Join-Path $users 'duarte/AppData/Local/DAW-Aula'),(Join-Path $users 'eva') -Force|Out-Null
+        Set-Content -LiteralPath (Join-Path $users 'duarte/AppData/Local/DAW-Aula/Debian.sha256') ('0'*64)
+        $launcher.duarte=Join-Path $old 'daw.ps1'
+        [IO.File]::WriteAllText($launcher.duarte,'[CmdletBinding()]param([string]$Action,[string]$Distribution,[string]$ProjectPath,[string]$LinuxUser,[switch]$Open) "previous $Action $Distribution $LinuxUser $Open"; exit 7')
+        & $script:M {
+            param($package,$users)
+            $script:Package=$package;$script:Users=$users
+            function script:Get-DawPackageDirectory {$script:Package}
+            function script:Get-CimInstance {param($ClassName) foreach($name in 'ana','persoal','duarte','eva'){[pscustomobject]@{LocalPath=(Join-Path $script:Users $name);Special=$false}}}
+        } $package $users
+        $changed=@(Update-DawAccountLaunchers)
+        Assert ((@($changed|ForEach-Object {Split-Path -Leaf $_}) -join ',') -eq 'ana,duarte') ($changed -join ',')
+        Assert ((Get-FileHash $launcher.ana).Hash -eq (Get-FileHash (Join-Path $package 'daw.ps1')).Hash)
+        Assert ([IO.File]::ReadAllText($launcher.persoal) -eq 'previous persoal') 'A personal install keeps its version'
+        # The previous launcher only activates; the rest needs -Force, except what helps to take the work out.
+        [IO.File]::WriteAllText((Join-Path $package 'activate.ps1'),'param([switch]$SkipVSCode,[switch]$NoPause) "activated $NoPause"; exit 0')
+        $common=@{Distribution='Debian';ProjectPath='/home/ad/proxectos/daw-dev';LinuxUser='ad'}
+        foreach($action in 'start','start-all','code'){
+            $out=@(& $launcher.duarte -Action $action @common 6>&1)
+            Assert ($LASTEXITCODE -eq 1 -and "$out" -match 'daw-activate' -and "$out" -notmatch 'previous') "$action`: $out"
+        }
+        $out=& $launcher.duarte -Action web-root @common -Open
+        Assert ($LASTEXITCODE -eq 7 -and $out -eq 'previous web-root Debian ad True') "$out"
+        $out=& $launcher.duarte -Action start-all @common -Force
+        Assert ($out -eq 'previous start-all Debian ad False') "$out"
+        $out=& $launcher.duarte -Action activate @common
+        Assert ($LASTEXITCODE -eq 0 -and $out -eq 'activated True') "$out"
+        # Repeating it changes nothing, and the previous one is not lost.
+        Assert (@(Update-DawAccountLaunchers).Count -eq 0)
+        Assert ((& $launcher.duarte -Action status @common) -eq 'previous status Debian ad False')
+        if($IsLinux){
+            # A link that the owner of the profile left there does not take the administrator outside.
+            $outside=Join-Path $script:Temp 'launchers-outside';New-Item -ItemType Directory -Path $outside|Out-Null
+            [IO.File]::WriteAllText((Join-Path $outside 'daw.ps1'),'outside')
+            $folder=Split-Path -Parent $launcher.ana
+            Remove-Item -LiteralPath $folder -Recurse
+            New-Item -ItemType SymbolicLink -Path $folder -Target $outside|Out-Null
+            $warnings=@(Update-DawAccountLaunchers 3>&1)
+            Assert ("$warnings" -match 'ligazón' -and [IO.File]::ReadAllText((Join-Path $outside 'daw.ps1')) -eq 'outside') "$warnings"
+        }
+        $global:LASTEXITCODE=0
+    }
+    Test 'InstallUser also applies the project files, as Activar DAW Dev does' {
+        $package=Join-Path $script:Temp 'install-task';$null=New-TestPackage $package
+        & $script:M {
+            param($package)
+            $script:Package=$package;$script:Tasks=@()
+            function script:Get-DawPackageDirectory {$script:Package}
+            function script:Assert-DawProjectOverlay {param($Directory) 'checked'}
+            function script:Invoke-DawUserTask {param($Name,$Script,$Arguments,$StateFile,$Label,$TimeoutSeconds) $script:Tasks+="$Name $Arguments";[pscustomobject]@{Success=$true;Revision='R1'}}
+        } $package
+        $state=Invoke-DawStudentInstall -Reinstall
+        $tasks=@(& $script:M {$script:Tasks})
+        Assert ($state.Success -and $state.ProjectRevision -eq 'R1' -and $tasks.Count -eq 2) ($tasks -join ';')
+        Assert ($tasks[0] -match '^InstallUser .* -Reinstall$' -and $tasks[1] -match '^UpdateProject .* -RestartIfChanged$') ($tasks -join ';')
+        Remove-Item -LiteralPath (Join-Path $package 'project/project.json')
+        & $script:M {$script:Tasks=@()}
+        $null=Invoke-DawStudentInstall
+        Assert (@(& $script:M {$script:Tasks}).Count -eq 1) 'Nothing to apply yet'
+        $auto=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/classroom/autostart.ps1'))
+        Assert ($auto.Contains("'activate.ps1') -NoPause")) 'The automatic start must not leave the account behind either'
     }
     Test 'default copy does not re-enable autostart; explicit opt-in is separate' {
         & $script:M {
@@ -752,6 +1051,7 @@ exit 0
         Assert ($package -gt 0 -and $package -lt $marker -and $marker -lt $start)
         foreach($s in "Invoke-DawLauncher 'start-doc'","if(-not `$wasRunning){try{Invoke-DawLauncher 'stop-all'}","'http://localhost/'","'http://localhost:5042/'",'aínda non activou DAW Dev'){Assert ($t.Contains($s)) "Missing: $s"}
         Assert ($t -notmatch 'Remove-Daw|--unregister|--import|install-daw-commands') 'Verification must not change the installation'
+        Assert ($t.Contains('$account=Get-DawAccountStatus $stateDir $Distribution $PackageDirectory') -and $t.Contains("'-LinuxUser','ad','-Force')")) 'An outdated account fails in its own step; the others tell if it works'
     }
     Test 'the previous daw-activate reaches the new activation' {
         $shim=Get-DawLegacyActivatorScript
@@ -835,6 +1135,17 @@ foreach(`$n in `$Number){
         $windows.Wsl=$false;Assert ((ConvertTo-DawWindowsStatus $windows) -eq 'Preparar')
         $windows.Virtualization=$false;Assert ((ConvertTo-DawWindowsStatus $windows) -eq 'Erro')
         Throws {& (Join-Path $dir 'deploy.ps1') -PackageDirectory $pkg -RestartComputers} 'RestartComputers só'
+        Throws {& (Join-Path $dir 'deploy.ps1') -PackageDirectory $pkg -ReplaceAccounts -Verify -SkipCopy} 'ReplaceAccounts non se usa'
+        # Replacing the accounts without a copy: only if the teacher asks for it, and it says so every time.
+        $env:LOCALAPPDATA=Join-Path $script:Temp 'deploy-appdata'
+        try{
+            foreach($case in @{Args=@{};Replace=$false},@{Args=@{ReplaceAccounts=$true};Replace=$true},@{Args=@{};Replace=$true},@{Args=@{ReplaceAccounts=$false};Replace=$false}){
+                $more=$case.Args
+                $warnings=@(& (Join-Path $dir 'deploy.ps1') -Classroom 31 -Number 7 -PackageDirectory $pkg -SkipPrepare @more 3>&1 6>$null|Where-Object {$_ -is [Management.Automation.WarningRecord]})
+                Assert ((Test-DawPackageReplacement (Assert-DawPackage $pkg)) -eq $case.Replace) "After $($more|ConvertTo-Json -Compress)"
+                Assert ([bool]("$warnings" -match 'sen copia') -eq $case.Replace) "Warning after $($more|ConvertTo-Json -Compress): $warnings"
+            }
+        }finally{$env:LOCALAPPDATA=$saved}
     }
     Test 'PHP extensions for VS Code are package files installed offline at activation' {
         $devcontainer=([IO.File]::ReadAllLines((Join-Path $script:Repo '.devcontainer/devcontainer.json'))|Where-Object {$_ -notmatch '^\s*//'}) -join "`n"|ConvertFrom-Json
@@ -1454,6 +1765,73 @@ foreach(`$n in `$Number){
             }
         }
     }
+    Test 'daw-start and daw-code do not open an outdated classroom account' {
+        $dawPath=Join-Path $script:Repo 'windows/daw.ps1'
+        $root=Join-Path $script:Temp 'outdated';$package=Join-Path $root 'package';$userProfile=Join-Path $root 'user'
+        New-Item -ItemType Directory -Path (Join-Path $root 'bin'),(Join-Path $root 'ext/ms-vscode-remote.remote-containers-0.440.0') -Force|Out-Null
+        foreach($f in 'bin/code.cmd','Code.exe'){[IO.File]::WriteAllText((Join-Path $root $f),'fake')}
+        $null=New-TestPackage $package
+        $state=New-TestAccount $userProfile $package
+        $saved=@{}
+        foreach($k in 'DAW_CODE_CMD','DAW_VSCODE_EXTENSIONS_DIR','DAW_PACKAGE_DIR','DAW_SSH_DIR','LOCALAPPDATA'){$saved[$k]=[Environment]::GetEnvironmentVariable($k)}
+        try{
+            $env:DAW_CODE_CMD=Join-Path $root 'bin/code.cmd';$env:DAW_VSCODE_EXTENSIONS_DIR=Join-Path $root 'ext'
+            $env:DAW_PACKAGE_DIR=$package;$env:DAW_SSH_DIR=Join-Path $root 'ssh';$env:LOCALAPPDATA=Join-Path $userProfile 'AppData/Local'
+            $calls=[Collections.ArrayList]::new()
+            function wsl.exe {
+                $joined=$args -join ' ';$null=$calls.Add($joined);$global:LASTEXITCODE=0
+                if($joined -match 'daw\.sh web-root$'){return '/home/ad/html'}
+                if($joined -match 'wslpath -w'){return '\\wsl.localhost\linux\home\ad\html'}
+                if($joined -match 'cat .*/devcontainer\.json$'){return '{"workspaceFolder":"/home/ad/html"}'}
+            }
+            function Start-Process {param($FilePath,$ArgumentList,$WorkingDirectory,$WindowStyle) $null=$calls.Add("window $FilePath")}
+            # Exit code, what the student reads, and what reached WSL or VS Code.
+            $run={
+                $calls.Clear();$global:LASTEXITCODE=-1
+                $more=@($args|Select-Object -Skip 1)
+                $out=@(& $dawPath -Action $args[0] -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad @more 3>&1 6>&1)
+                [pscustomobject]@{Exit=$LASTEXITCODE;Text=$out -join "`n";Calls=@($calls);Opened=[bool](@($calls) -match 'daw\.sh|^window')}
+            }
+            $starts='start','start-all','start-db','start-doc','start-frontend','start-angular','code','code-frontend','code-angular','code-pfc','laravel-new'
+            foreach($action in 'start','code'){
+                $r=& $run $action
+                Assert ($r.Exit -eq 0 -and $r.Opened -and $r.Text -notmatch 'daw-activate') "Up to date, $action`: $($r|ConvertTo-Json)"
+            }
+            # The teacher copied a package with other project files: the work of the account is kept.
+            $null=New-TestPackage $package -Revision ('2'*64)
+            foreach($action in $starts){
+                $r=& $run $action
+                Assert ($r.Exit -eq 1 -and $r.Calls.Count -eq 0) "$action opened the previous environment: $($r|ConvertTo-Json)"
+                Assert ($r.Text -match 'Falta: ficheiros do proxecto\.' -and $r.Text -match 'Executa daw-activate e' -and $r.Text -match 'conserva' -and $r.Text -notmatch 'BORRA') "$action`: $($r.Text)"
+            }
+            # What takes the work out never stops, nor the help.
+            foreach($action in 'stop','stop-all','stop-doc','status','logs','shell','web-root','www','wsl-shell'){
+                $r=& $run $action
+                Assert ($r.Exit -eq 0 -and $r.Calls.Count -and $r.Text -notmatch 'daw-activate') "$action`: $($r|ConvertTo-Json)"
+            }
+            $r=& $run 'laravel-new' '--help';Assert ($r.Exit -eq 0 -and $r.Opened) ($r|ConvertTo-Json)
+            $r=& $run 'help';Assert ($r.Exit -eq 0 -and $r.Text -match '-Force') ($r|ConvertTo-Json)
+            foreach($action in 'start-all','code'){$r=& $run $action '-Force';Assert ($r.Exit -eq 0 -and $r.Opened) "$action -Force: $($r|ConvertTo-Json)"}
+            # Another distribution: say that it will be erased, and with which command.
+            $null=New-TestPackage $package -Model 'model 2'
+            $r=& $run 'start'
+            Assert ($r.Exit -eq 1 -and $r.Calls.Count -eq 0 -and $r.Text -match 'daw-start-all -Force' -and $r.Text -match 'Executa daw-activate -Reinstall: BORRA') $r.Text
+            Set-DawPackageReplacement $package $true
+            $r=& $run 'code'
+            Assert ($r.Exit -eq 1 -and $r.Calls.Count -eq 0 -and $r.Text -match 'Executa daw-activate: BORRA') $r.Text
+            # It never stops a personal distribution, nor an account that it cannot compare.
+            Rename-Item -LiteralPath (Join-Path $state 'linux.sha256') 'Debian-Proba.sha256'
+            $r=& $run 'start';Assert ($r.Exit -eq 0 -and $r.Opened -and -not $r.Text) ($r|ConvertTo-Json)
+            Rename-Item -LiteralPath (Join-Path $state 'Debian-Proba.sha256') 'linux.sha256'
+            [IO.File]::WriteAllText((Join-Path $package 'manifest.json'),'{')
+            $r=& $run 'start';Assert ($r.Exit -eq 0 -and $r.Opened -and $r.Text -match 'Non se puido comprobar') ($r|ConvertTo-Json)
+            Remove-Item -LiteralPath $package -Recurse
+            $r=& $run 'start';Assert ($r.Exit -eq 0 -and $r.Opened -and -not $r.Text) ($r|ConvertTo-Json)
+        }finally{
+            foreach($k in $saved.Keys){[Environment]::SetEnvironmentVariable($k,$saved[$k])}
+            $global:LASTEXITCODE=0
+        }
+    }
     Test 'daw-laravel-new forwards options through daw.ps1 and skips Docker wait on help' {
         $dawPath=Join-Path $script:Repo 'windows/daw.ps1'
         $savedRepair=$env:DAW_SKIP_LAUNCHER_REPAIR
@@ -1528,6 +1906,14 @@ foreach(`$n in `$Number){
         $passed=& $script:M {,$script:Passed}
         Assert (($passed[0..7] -join ' ') -eq '-d linux -u ad --cd /home/ad/.daw --exec bash')
         Assert ($passed[-6] -eq 'compose.override.yaml' -and $passed[-5] -eq ('a'*64) -and $passed[-4] -eq 'Replace' -and $passed[-1] -eq 'CreateOnly')
+        Assert ($null -eq $r.WebImageSha256) 'Without a PHP image in the package there is nothing to record'
+        # The image that the copy checked, for Get-DawAccountStatus.
+        $package=Join-Path $script:Temp 'overlay-package';$sha=(New-TestPackage $package -WebImage 'php 1').Images[0].Sha256
+        $r=Invoke-DawProjectOverlay 'linux' (Join-Path $package 'project') $manifest
+        $passed=& $script:M {,$script:Passed}
+        Assert ($r.WebImageSha256 -eq $sha -and $passed -contains $sha.ToLowerInvariant())
+        $update=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/classroom/update-project.ps1'))
+        Assert ($update.Contains("'ImageUpdated','WebImageSha256')")) 'update-project.ps1 must record it'
         & $script:M {$script:Lines=@('igual compose.override.yaml')}
         Throws {Invoke-DawProjectOverlay 'linux' 'C:\ProgramData\DAW-Dev\project' $manifest} 'non informou'
     }

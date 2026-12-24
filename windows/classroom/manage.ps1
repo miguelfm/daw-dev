@@ -5,12 +5,14 @@ Desprega DAW Dev desde o equipo 100. Por defecto aula 34, equipos 1-35.
 .DESCRIPTION
 Check: só diagnóstico. EnableWinRM: bootstrap con PsExec asinado de Microsoft.
 InstallWSL: características + MSI oficial (non reinicia). CopyPackage: copia local
-protexida e baixo demanda (AutoStart opt-in); retira o paquete DAW-Aula anterior.
-InstallUser: tarefa sen elevación na sesión activa (Reinstall substitúe e borra
-unha distribución doutro paquete). UpdateProject: copia windows\classroom\overlay no
-proxecto da conta conectada, sen tocar www (Restart recrea o contedor web se está en
-marcha). Verify: comproba a contorna na conta conectada (web, MariaDB, documentación e VS Code
-Server). Status: consulta logs por perfil. PowerOff: apaga a aula, que hai que indicar con
+protexida e baixo demanda (AutoStart opt-in); retira o paquete DAW-Aula anterior e renova os
+lanzadores das contas: desde ese momento, unha conta atrasada non arranca ata activar de novo.
+InstallUser: activa a conta da sesión aberta, sen elevación, como Activar DAW Dev (Reinstall
+substitúe e borra unha distribución doutro paquete). UpdateProject: copia
+windows\classroom\overlay no proxecto da conta conectada, sen tocar www (Restart recrea o
+contedor web se está en marcha). Verify: comproba a contorna na conta conectada (web, MariaDB,
+documentación e VS Code Server). Status: todas as contas de cada posto, conectadas ou non: se
+están ao día co paquete e que lles falta. PowerOff: apaga a aula, que hai que indicar con
 Classroom. Non almacena contrasinais.
 deploy.ps1 encadea estas accións para toda a aula.
 ThrottleLimit atende ata ese número de postos á vez en InstallWSL, CopyPackage, InstallUser,
@@ -23,6 +25,8 @@ Verify e UpdateProject; por defecto, un tras outro.
 .\manage.ps1 -Action UpdateProject -Classroom 34 -Number 16
 .EXAMPLE
 .\manage.ps1 -Action CopyPackage -Classroom 34 -Number (1..35) -ThrottleLimit 5 -PackageDirectory C:\DAW-Paquete-2026
+.EXAMPLE
+.\manage.ps1 -Action Status -Classroom 34 | ForEach-Object Data | Format-Table Computer, User, State, Behind
 #>
 [CmdletBinding()]
 param(
@@ -128,12 +132,22 @@ if ($Action -in @('UpdateProject','CopyPackage')) {
     # CopyPackage tamén os deixa no equipo para a activación manual (activate.ps1).
     $projectStage = Join-Path ([IO.Path]::GetTempPath()) ('daw-project-' + [guid]::NewGuid().ToString('N'))
     $projectManifest = New-DawProjectStage $PSScriptRoot $projectStage
-    $moduleSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'daw-classroom.psm1'))
+}
+function Import-DawRemoteModule($Session) {
+    # O módulo do profesor, que serve aínda que o paquete do posto sexa anterior. Cárgase desde un
+    # ficheiro temporal do administrador: con New-Module, todos os postos da aula 34 (18-11-2026) e
+    # A31EQ01 (26-11-2026) rexeitaron o bloque (ParameterBindingException); a causa non se aclarou.
+    # As seguintes chamadas da mesma sesión atopan xa as súas funcións.
+    Invoke-Command -Session $Session -ScriptBlock {
+        param($source)
+        $file = Join-Path $env:TEMP ('daw-classroom-' + [guid]::NewGuid().ToString('N') + '.psm1')
+        try { [IO.File]::WriteAllText($file, $source, (New-Object Text.UTF8Encoding($true))); Import-Module $file -Force }
+        finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+    } -ArgumentList ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'daw-classroom.psm1')))
 }
 # Rutas nos postos e o seu equivalente desde o profesor por SMB (c$).
 $packageDir = Get-DawPackageDirectory
 $stageDir = Get-DawProjectDirectory
-$installStateFile = Join-Path (Get-DawStateRelativePath) (Get-DawStateFiles).Install
 foreach ($n in $Number) {
     $post = Get-DawComputer $Classroom $n $Domain
     $computer = $post.Name
@@ -177,21 +191,12 @@ foreach ($n in $Number) {
                         if (-not $details -or -not $details.Success) { throw 'Non se confirmou a verificación da solicitude actual.' }
                     }
                     'UpdateProject' {
-                        # O módulo cárgase desde un ficheiro temporal do administrador. Con New-Module,
-                        # todos os postos da aula 34 rexeitaron o bloque (ParameterBindingException,
-                        # 18-11-2026); a causa non se aclarou.
-                        Invoke-Command -Session $session -ScriptBlock {
-                            param($source)
-                            $file = Join-Path $env:TEMP ('daw-classroom-' + [guid]::NewGuid().ToString('N') + '.psm1')
-                            try { [IO.File]::WriteAllText($file, $source, (New-Object Text.UTF8Encoding($true))); Import-Module $file -Force }
-                            finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
-                            Initialize-DawProjectDirectory
-                        } -ArgumentList $moduleSource
+                        Import-DawRemoteModule $session
+                        Invoke-Command -Session $session -ScriptBlock { Initialize-DawProjectDirectory }
                         # SMB como en CopyPackage; o paquete do proxecto ocupa poucos KB.
                         Copy-Item -Path (Join-Path $projectStage '*') -Destination "$remoteStage\" -Recurse -Force
                         $details = Invoke-Command -Session $session -ScriptBlock {
                             param($seconds,$restart)
-                            # O módulo segue cargado na mesma sesión desde a primeira chamada.
                             Reset-DawProjectAcl
                             Invoke-DawProjectUpdate -TimeoutSeconds $seconds -Restart:$restart
                         } -ArgumentList $TimeoutSeconds,$Restart.IsPresent
@@ -205,15 +210,8 @@ foreach ($n in $Number) {
                         Write-Host "[$computer] Non se reiniciou automaticamente. Revisa RestartRequired."
                     }
                     'CopyPackage' {
-                        # Como en UpdateProject, desde un ficheiro temporal: con New-Module, A31EQ01
-                        # tamén rexeitou o bloque (ParameterBindingException, 26-11-2026).
-                        $removed = Invoke-Command -Session $session -ScriptBlock {
-                            param($source)
-                            $file = Join-Path $env:TEMP ('daw-classroom-' + [guid]::NewGuid().ToString('N') + '.psm1')
-                            try { [IO.File]::WriteAllText($file, $source, (New-Object Text.UTF8Encoding($true))); Import-Module $file -Force }
-                            finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
-                            Initialize-DawPackageDirectory
-                        } -ArgumentList $moduleSource
+                        Import-DawRemoteModule $session
+                        $removed = Invoke-Command -Session $session -ScriptBlock { Initialize-DawPackageDirectory }
                         # SMB desde o profesor evita o custo de serializar un tar grande por WinRM.
                         $null = Copy-DawPackageFiles $PackageDirectory $remotePackage $files
                         Invoke-Command -Session $session -ScriptBlock {
@@ -222,8 +220,8 @@ foreach ($n in $Number) {
                             Import-Module (Join-Path (Get-DawPackageDirectory) 'daw-classroom.psm1') -Force
                             Complete-DawPackage -AutoStart:$enableAuto
                         } -ArgumentList $AutoStart.IsPresent
-                        # Ficheiros do proxecto e entrada do menú Inicio: cada usuario activa DAW Dev
-                        # cando o necesita, sen que o docente teña que estar conectado.
+                        # Ficheiros do proxecto, entrada do menú Inicio e lanzadores das contas xa activadas:
+                        # cada usuario activa DAW Dev cando o necesita, sen que o docente estea conectado.
                         Copy-Item -Path (Join-Path $projectStage '*') -Destination "$remoteStage\" -Recurse -Force
                         $details = Invoke-Command -Session $session -ScriptBlock {
                             param($revision)
@@ -232,22 +230,16 @@ foreach ($n in $Number) {
                         $details | Add-Member NoteProperty Removed @($removed)
                     }
                     'Status' {
-                        $details = Invoke-Command -Session $session -ScriptBlock {
-                            param($stateFile)
-                            Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special } | ForEach-Object {
-                                $path = Join-Path $_.LocalPath $stateFile
-                                if (Test-Path -LiteralPath $path) {
-                                    $state = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
-                                    [pscustomobject]@{ Profile = $_.LocalPath; User = $state.User; Success = $state.Success; Error = $state.Error; CheckedUtc = $state.CheckedUtc; RequestId = $state.RequestId; Phase = $state.Phase; CodeServer = $state.CodeServer }
-                                }
-                            }
-                        } -ArgumentList $installStateFile
+                        Import-DawRemoteModule $session
+                        $details = @(Invoke-Command -Session $session -ScriptBlock { Get-DawAccountReport })
                     }
                 }
             }
         }
         [pscustomobject]@{ Computer = $computer; Action = $Action; Success = $true; Error = $null; Data = $details }
     } catch {
+        # Nunha táboa só das contas (Data), un posto sen resposta pasaría por estar ao día.
+        if ($Action -eq 'Status') { Write-Warning "$computer`: non se puideron ler as súas contas. $($_.Exception.Message)" }
         [pscustomobject]@{ Computer = $computer; Action = $Action; Success = $false; Error = $_.Exception.Message; Data = $null }
     } finally {
         if ($session) { Remove-PSSession $session }

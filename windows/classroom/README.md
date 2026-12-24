@@ -11,7 +11,7 @@ O procedemento completo está na [guía de despregamento](../../docs/aula-window
 | `add-doc-images.ps1` | Descarga da última release de daw-doc as imaxes da documentación e rexístraas no paquete |
 | `add-vscode-extensions.ps1` | Engade ao paquete os `.vsix` das extensións de PHP do Dev Container e de Dev Containers e WSL para VS Code, na última versión estable compatible co VS Code dos postos (`-CodeVersion`). Non descarga a que o paquete xa ten; a activación instálaas ou actualízaas sen Internet |
 | `add-vscode-server.ps1` | Engade ao paquete o VS Code Server dun commit de VS Code, para non descargalo nos postos |
-| `deploy.ps1` | Constrúe e completa o paquete (VS Code Server dos postos, documentación e Angular), prepara Windows con `-PrepareWindows` (WinRM, WSL e reinicios), instálao en todos os equipos dunha aula e, con `-Verify`, comproba as contas conectadas; garda un informe CSV |
+| `deploy.ps1` | Constrúe e completa o paquete (VS Code Server dos postos, documentación e Angular), prepara Windows con `-PrepareWindows` (WinRM, WSL e reinicios), instálao en todos os equipos dunha aula e, con `-Verify`, comproba as contas conectadas; garda un informe CSV. Con `-ReplaceAccounts`, as contas doutro modelo substitúense ao activar, sen copia |
 | `install-package.ps1` | Instala o paquete no propio equipo, como administrador e sen WinRM (por exemplo, no do profesor) |
 | `manage.ps1` | Accións nos postos por WinRM; `-ThrottleLimit` atende varios á vez |
 | `check-remote.ps1`, `enable-winrm.ps1` | Diagnóstico e activación de WinRM, desde `manage.ps1` |
@@ -21,7 +21,7 @@ O procedemento completo está na [guía de despregamento](../../docs/aula-window
 | `install-user.ps1` | Instala DAW Dev na conta que o executa, sen elevación |
 | `update-project.ps1` | Copia os ficheiros do proxecto (`overlay/`) na distribución da conta |
 | `verify-user.ps1` | Comproba a contorna na conta, cos seus lanzadores (acción `Verify`); non cambia a instalación |
-| `autostart.ps1` | Instalación no inicio de sesión, só coa opción `-AutoStart` de `CopyPackage` |
+| `autostart.ps1` | `activate.ps1` no inicio de sesión, só coa opción `-AutoStart` de `CopyPackage` |
 
 ## Rutas e nomes
 
@@ -60,6 +60,24 @@ restaurala, queda en `web-restore.txt` e restáurase na seguinte.
   doutro paquete, detense: con `-Reinstall` (`daw-activate -Reinstall`, ou
   `manage.ps1 -Action InstallUser -Reinstall`) elimínaa con todo o seu contido e
   importa a nova.
+- `deploy.ps1 -ReplaceAccounts` garda no `manifest.json` do paquete que esas contas se substitúan
+  soas, **sen copiar nada**, tampouco da instalación anterior. Nunca vén por defecto.
+  `Get-DawInstallPlan` decide entre os catro casos.
+
+## Contas ao día
+
+`Get-DawAccountStatus` compara os rexistros dunha conta (`linux.sha256`, `project-state.json` e
+`launcher\`) cos do paquete (`manifest.json` e `project\project.json`), sen arrancar WSL. Úsana:
+
+- `daw.ps1`, antes de `daw-start*`, `daw-code*` e `daw-laravel-new`: unha conta atrasada non arranca.
+  Só compara as distribucións que saíron dun paquete, así que non afecta ás instalacións persoais;
+- `verify-user.ps1`, no paso «Paquete»;
+- `manage.ps1 -Action Status`, con todas as contas de cada posto (`Get-DawAccountReport`).
+
+Cada conta executa a súa copia de `daw.ps1`. `CopyPackage` renóvaa en todos os perfís
+(`Update-DawAccountLaunchers`) para que a comprobación valla antes de volver activar. Nas contas que
+quedaron en `DAW-Aula`, deixa no seu lugar un lanzador que só activa a nova, e conserva o anterior
+como `daw-previous.ps1`.
 
 ## Ficheiros do proxecto (`overlay/`)
 

@@ -126,6 +126,17 @@ function Write-DawState {
         if(Test-Path -LiteralPath $Path){[IO.File]::Replace($temp,$Path,[NullString]::Value)}else{[IO.File]::Move($temp,$Path)}
     }finally{if(Test-Path -LiteralPath $temp){Remove-Item -LiteralPath $temp -Force}}
 }
+function Read-DawState {
+    # Un rexistro JSON, ou $null se falta ou está a medio escribir.
+    param([string]$Path)
+    if(-not(Test-Path -LiteralPath $Path -PathType Leaf)){return $null}
+    try{Get-Content -LiteralPath $Path -Raw -Encoding UTF8|ConvertFrom-Json}catch{$null}
+}
+function Get-DawStateValue {
+    # Unha propiedade dun rexistro, ou $null: os das versións anteriores non teñen todas.
+    param($State,[string]$Name)
+    if($State -and $State.PSObject.Properties[$Name]){$State.$Name}
+}
 function Test-DawModelMarker {
     # Só lectura, como root. Unha distribución que non arranca tampouco se recoñece.
     param([string]$Distribution,[string]$Path=(Get-DawModelMarker).Path,[string]$Value=(Get-DawModelMarker).Value)
@@ -331,12 +342,12 @@ function Restore-DawPendingWebRoot {
 function Remove-DawLegacyInstall {
     # Na conta actual: a distribución, o estado, os lanzadores e o acceso directo anteriores.
     # Unha Debian sen o marcador do modelo anterior é persoal e consérvase. Antes de eliminar a
-    # distribución copia a súa raíz web en Documentos (PendingRestore).
-    param([string]$PendingRestore)
+    # distribución copia a súa raíz web en Documentos (PendingRestore), agás con WithoutBackup.
+    param([string]$PendingRestore,[switch]$WithoutBackup)
     $legacy=Get-DawLegacyInstall
     $result=[pscustomobject]@{Removed=@();Backup=$null}
     if($legacy.Distribution -in @(Get-DawDistributions) -and (Test-DawModelMarker $legacy.Distribution $legacy.MarkerPath $legacy.Marker)){
-        $result.Backup=Backup-DawWebRoot $legacy.Distribution $legacy.ProjectPaths $PendingRestore
+        if(-not $WithoutBackup){$result.Backup=Backup-DawWebRoot $legacy.Distribution $legacy.ProjectPaths $PendingRestore}
         Remove-DawDistribution $legacy.Distribution $legacy.MarkerPath $legacy.Marker
         $result.Removed+="wsl:$($legacy.Distribution)"
     }
@@ -585,7 +596,13 @@ function Invoke-DawStudentInstall {
     $arguments="-PackageDirectory '$target'"
     if($Reinstall){$arguments+=' -Reinstall'}
     if($WithoutCode){$arguments+=' -SkipVSCode'}
-    Invoke-DawUserTask 'InstallUser' "$target\install-user.ps1" $arguments (Get-DawStateFiles).Install 'Instalación' $TimeoutSeconds
+    $state=Invoke-DawUserTask 'InstallUser' "$target\install-user.ps1" $arguments (Get-DawStateFiles).Install 'Instalación' $TimeoutSeconds
+    # Como activate.ps1: sen os ficheiros do proxecto, a conta quedaría cos que trae o modelo.
+    if(Test-Path -LiteralPath "$(Get-DawProjectDirectory)\project.json"){
+        $project=Invoke-DawProjectUpdate -TimeoutSeconds $TimeoutSeconds -RestartIfChanged
+        $state|Add-Member NoteProperty ProjectRevision $project.Revision -Force
+    }
+    return $state
 }
 function Invoke-DawStudentVerify {
     # Comproba a contorna na conta do alumno conectado (verify-user.ps1), sen elevación.
@@ -701,6 +718,8 @@ function Invoke-DawBoundedJobs {
     }finally{foreach($job in $jobs){Stop-Job $job -ErrorAction SilentlyContinue;Remove-Job $job -Force -ErrorAction SilentlyContinue}}
 }
 function Get-DawSetupFiles { @('daw.ps1','install-daw-commands.ps1','install-user.ps1','verify-user.ps1','autostart.ps1','activate.ps1','daw-classroom.psm1') }
+# Os que cada conta executa desde a súa copia, en launcher (install-daw-commands.ps1).
+function Get-DawLauncherFiles { @('daw.ps1','install-daw-commands.ps1') }
 function Set-DawStartMenuShortcut {
     # Activación manual para calquera usuario: unha entrada no menú Inicio común, nada no inicio de sesión.
     param([string]$Directory=(Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\DAW Dev'),[string]$Package=(Get-DawPackageDirectory))
@@ -777,6 +796,97 @@ function Assert-DawPackage {
         if(-not(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $extension.Sha256.ToUpperInvariant()){throw "SHA256 da extensión de VS Code non coincide: $($extension.File)"}
     }
     return $manifest
+}
+function Test-DawPackageReplacement {
+    # O docente indicou ao despregar (-ReplaceAccounts) que as contas doutro paquete se substitúan
+    # sen copiar nada. Sen esa marca, install-user.ps1 detense e pide -Reinstall.
+    param($Manifest)
+    $value=Get-DawStateValue $Manifest 'ReplaceAccounts'
+    return ($value -is [bool] -and $value)
+}
+function Set-DawPackageReplacement {
+    param([string]$Directory,[bool]$Enabled)
+    $path=Join-Path $Directory 'manifest.json'
+    $manifest=Get-Content -LiteralPath $path -Raw -Encoding UTF8|ConvertFrom-Json
+    Assert-DawManifest $manifest
+    if((Test-DawPackageReplacement $manifest) -eq $Enabled){return}
+    $manifest|Add-Member NoteProperty ReplaceAccounts $Enabled -Force
+    Write-DawState $path $manifest
+}
+function Get-DawInstallPlan {
+    # Que fai a activación coa distribución que xa ten a conta, segundo o paquete do que procede:
+    # Keep (o mesmo), Replace (elimínaa despois de copiar a raíz web, con -Reinstall), Discard
+    # (elimínaa sen copiar nada: o docente avisou antes) ou Refuse (detense sen cambiar nada).
+    param([string]$Origin,$Manifest,[switch]$Reinstall)
+    if($Reinstall){return 'Replace'}
+    if($Origin -eq $Manifest.Sha256){return 'Keep'}
+    if(Test-DawPackageReplacement $Manifest){return 'Discard'}
+    return 'Refuse'
+}
+function Get-DawPackageWebImage {
+    # A imaxe de PHP do paquete (add-package-image.ps1), ou $null se só vai dentro do modelo.
+    param($Manifest)
+    Get-DawPackageImages $Manifest|Where-Object {$_.Name -eq (Get-DawWebImage)}|Select-Object -First 1
+}
+function Get-DawAccountStatus {
+    # Que lle falta a unha conta para ter o que trae o paquete deste equipo. Só compara os rexistros
+    # que deixaron a activación e CopyPackage: nin arranca WSL nin le o modelo (1,4 GB). Úsana
+    # daw.ps1 antes de arrancar a contorna, verify-user.ps1 e, con todas as contas, Status.
+    param([string]$StateDirectory=(Get-DawStateDirectory),[string]$Distribution=(Get-DawDistribution),[string]$PackageDirectory=(Get-DawPackageDirectory))
+    $files=Get-DawStateFiles
+    $status=[pscustomobject]@{Distribution=$Distribution;Activated=$false;Current=$false;OtherPackage=$false;ReplaceAccounts=$false;Behind=@()}
+    # Déixao install-user.ps1: sen el, a distribución non saíu dun paquete da aula.
+    $origin=Join-Path $StateDirectory ($Distribution+'.sha256')
+    if(-not(Test-Path -LiteralPath $origin -PathType Leaf)){return $status}
+    $status.Activated=$true
+    $manifest=Get-Content -LiteralPath (Join-Path $PackageDirectory 'manifest.json') -Raw -Encoding UTF8|ConvertFrom-Json
+    Assert-DawManifest $manifest
+    $status.ReplaceAccounts=Test-DawPackageReplacement $manifest
+    if(([string](Get-Content -LiteralPath $origin -Raw -Encoding UTF8)).Trim() -ne $manifest.Sha256){
+        # O resto vén coa distribución nova.
+        $status.OtherPackage=$true
+        $status.Behind=@('distribución')
+        return $status
+    }
+    $behind=@()
+    $stage=Read-DawState (Join-Path (Join-Path $PackageDirectory 'project') 'project.json')
+    if($stage){
+        $project=Read-DawState (Join-Path $StateDirectory $files.Project)
+        $applied=(Get-DawStateValue $project 'Success') -eq $true -and (Get-DawStateValue $project 'Distribution') -eq $Distribution
+        if(-not($applied -and (Get-DawStateValue $project 'Revision') -eq $stage.Revision)){$behind+='ficheiros do proxecto'}
+        $image=Get-DawPackageWebImage $manifest
+        if($image -and -not($applied -and (Get-DawStateValue $project 'WebImageSha256') -eq $image.Sha256)){$behind+='imaxe de PHP'}
+    }
+    $scripts=Get-DawStateValue $manifest 'ScriptSha256'
+    foreach($name in Get-DawLauncherFiles){
+        $file=Join-Path (Join-Path $StateDirectory 'launcher') $name
+        $expected=Get-DawStateValue $scripts $name
+        if($expected -and -not((Test-Path -LiteralPath $file -PathType Leaf) -and (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected)){$behind+='lanzadores';break}
+    }
+    $status.Behind=$behind
+    $status.Current=-not $behind.Count
+    return $status
+}
+function Get-DawAccountReport {
+    # No posto, como administrador: cada conta que ten DAW Dev, e se está ao día co paquete do equipo.
+    # Ao día; Atrasada (Behind di que lle falta); Anterior (a instalación previa a DAW Dev, sen
+    # activar desde entón); ou Sen rematar (a activación fallou: Error di por que).
+    $legacy=Get-DawLegacyInstall
+    foreach($userProfile in @(Get-CimInstance Win32_UserProfile|Where-Object {-not $_.Special})){
+        $stateDir=Get-DawStateDirectory $userProfile.LocalPath
+        $install=Read-DawState (Join-Path $stateDir (Get-DawStateFiles).Install)
+        $distribution=Get-DawStateValue $install 'Distribution'
+        if(-not $distribution){$distribution=Get-DawDistribution}
+        $account=Get-DawAccountStatus $stateDir $distribution
+        $state=if($account.Current){'Ao día'}elseif($account.Activated){'Atrasada'}elseif($install){'Sen rematar'}
+            elseif(Test-Path -LiteralPath (Join-Path $userProfile.LocalPath $legacy.StateRelativePath) -PathType Container){'Anterior'}
+            else{continue}
+        $user=Get-DawStateValue $install 'User'
+        if(-not $user){$user=Split-Path -Leaf $userProfile.LocalPath}
+        $row=[ordered]@{Computer=$env:COMPUTERNAME;User=$user;State=$state;Behind=$account.Behind -join ', ';Profile=$userProfile.LocalPath}
+        foreach($name in 'Success','Error','CheckedUtc','RequestId','Phase','CodeServer'){$row[$name]=Get-DawStateValue $install $name}
+        [pscustomobject]$row
+    }
 }
 function Get-DawPackageImages {
     # Imaxes Docker adicionais que se cargan na conta cando se precisan.
@@ -1071,8 +1181,9 @@ function Update-DawPackage {
 # Instalación do paquete nun equipo, igual por WinRM (manage.ps1 CopyPackage) ca no propio
 # equipo (install-package.ps1): preparar o destino, copiar os ficheiros e completalo.
 function Get-DawPackageFiles {
+    # O manifesto vai o último: mentres dura a copia, as contas aínda se comparan co paquete anterior.
     param($Manifest)
-    @('manifest.json')+@(Get-DawSetupFiles)+@($Manifest.Image)+@(Get-DawPackageImages $Manifest|ForEach-Object {$_.File})+@(Get-DawPackageCodeServers $Manifest|ForEach-Object {$_.File})+@(Get-DawPackageCodeExtensions $Manifest|ForEach-Object {$_.File})
+    @(Get-DawSetupFiles)+@($Manifest.Image)+@(Get-DawPackageImages $Manifest|ForEach-Object {$_.File})+@(Get-DawPackageCodeServers $Manifest|ForEach-Object {$_.File})+@(Get-DawPackageCodeExtensions $Manifest|ForEach-Object {$_.File})+@('manifest.json')
 }
 function Reset-DawPackageFileAcl {
     # Cada ficheiro só herda a ACL protexida do paquete, sen ACL explícitas dunha copia anterior.
@@ -1117,6 +1228,72 @@ function Copy-DawPackageFiles {
     }
     return $copied
 }
+function Assert-DawNoLinks {
+    # Un administrador non escribe a través dunha ligazón que puido crear o dono do perfil.
+    param([string]$Root,[string]$Relative)
+    $path=$Root
+    foreach($part in $Relative -split '[\\/]'){
+        $path=Join-Path $path $part
+        $item=Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        if($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "$path é unha ligazón."}
+    }
+}
+function Get-DawLegacyLauncherScript {
+    # Para as contas que non activaron DAW Dev desde a instalación anterior: o seu daw.ps1 arrancaría
+    # a Debian de entón. Só activa a nova; o resto das ordes fano como antes, por se hai que sacar algo.
+    @"
+# Transición: conta coa instalación anterior a DAW Dev. A activación retira este cartafol.
+param([string]`$Action='help',[string]`$Distribution='Debian',[string]`$ProjectPath,[string]`$LinuxUser,[switch]`$Open,[switch]`$Local,[switch]`$Container,[string]`$PackageDirectory,[switch]`$SkipVSCode,[switch]`$Force)
+if(`$Action -eq 'activate'){& '$(Get-DawPackageDirectory)\activate.ps1' -SkipVSCode:`$SkipVSCode -NoPause;exit `$LASTEXITCODE}
+if(`$Action -match '^(start|code)' -and -not `$Force){
+    Write-Host 'Esta conta ten a DAW Dev de antes do 26-11-2026, que xa non se usa.' -ForegroundColor Yellow
+    Write-Host '1. Garda fóra de WSL o que queiras conservar: daw-web-root -Open abre o código; daw-start-all -Force arranca as bases de datos.'
+    Write-Host '2. Executa daw-activate: borra esa instalación e instala a nova.'
+    exit 1
+}
+`$null=`$PSBoundParameters.Remove('Force')
+& (Join-Path `$PSScriptRoot 'daw-previous.ps1') @PSBoundParameters
+exit `$LASTEXITCODE
+"@.Replace("`n","`r`n")
+}
+function Update-DawAccountLaunchers {
+    # No posto, como administrador, despois de copiar o paquete: cada conta executa a súa copia de
+    # daw.ps1, que ata agora só cambiaba ao activar de novo. Coa do paquete, a seguinte orde daw-*
+    # sabe xa se a conta está ao día. Devolve os perfís que cambiaron.
+    $package=Get-DawPackageDirectory
+    $legacy=Get-DawLegacyInstall
+    foreach($userProfile in @(Get-CimInstance Win32_UserProfile|Where-Object {-not $_.Special})){
+        $root=$userProfile.LocalPath
+        try{
+            $stateDir=Get-DawStateDirectory $root
+            $changed=$false
+            # <distribución>.sha256: só as contas activadas cun paquete. Unha instalación persoal, que
+            # usa o mesmo cartafol, segue coa súa versión.
+            if(Test-Path -Path (Join-Path $stateDir '*.sha256') -PathType Leaf){
+                foreach($name in Get-DawLauncherFiles){
+                    $relative=Join-Path (Join-Path (Get-DawStateRelativePath) 'launcher') $name
+                    $target=Join-Path $root $relative
+                    if(-not(Test-Path -LiteralPath $target -PathType Leaf)){continue}
+                    $source=Join-Path $package $name
+                    if((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash){continue}
+                    Assert-DawNoLinks $root $relative
+                    Copy-Item -LiteralPath $source -Destination $target -Force
+                    $changed=$true
+                }
+            }elseif(Test-Path -Path (Join-Path (Join-Path $root $legacy.StateRelativePath) '*.sha256') -PathType Leaf){
+                $relative=Join-Path (Join-Path (Split-Path -Parent $legacy.StateRelativePath) $legacy.LauncherDirectory) 'daw.ps1'
+                $target=Join-Path $root $relative
+                $previous=Join-Path (Split-Path -Parent $target) 'daw-previous.ps1'
+                if(Test-Path -LiteralPath $target -PathType Leaf){
+                    Assert-DawNoLinks $root $relative
+                    if(-not(Test-Path -LiteralPath $previous)){Move-Item -LiteralPath $target -Destination $previous;$changed=$true}
+                    [IO.File]::WriteAllText($target,(Get-DawLegacyLauncherScript),(New-Object Text.UTF8Encoding($true)))
+                }
+            }
+            if($changed){$root}
+        }catch{Write-Warning "Non se renovaron os lanzadores de ${root}: $($_.Exception.Message)"}
+    }
+}
 function Complete-DawPackage {
     # Despois da copia: ACL, SHA256 de todos os ficheiros, autoarranque opcional, política de VS Code
     # e o directorio protexido para os ficheiros do proxecto.
@@ -1128,12 +1305,13 @@ function Complete-DawPackage {
     Initialize-DawProjectDirectory
 }
 function Complete-DawProjectStage {
-    # Despois de copiar os ficheiros do proxecto: ACL, SHA256 e a entrada Activar DAW Dev.
+    # Despois de copiar os ficheiros do proxecto: ACL, SHA256, a entrada Activar DAW Dev e os
+    # lanzadores das contas que xa a activaron.
     param([string]$Revision)
     Reset-DawProjectAcl
     $stage=Assert-DawProjectOverlay (Get-DawProjectDirectory)
     if($stage.Revision -ne $Revision){throw 'A revisión do proxecto copiado non coincide.'}
-    [pscustomobject]@{Revision=$stage.Revision;Shortcut=Set-DawStartMenuShortcut;Activator=Set-DawActivator}
+    [pscustomobject]@{Revision=$stage.Revision;Shortcut=Set-DawStartMenuShortcut;Activator=Set-DawActivator;Launchers=@(Update-DawAccountLaunchers)}
 }
 function Get-DawProjectDirectory { "$(Get-DawPackageDirectory)\project" }
 function Get-DawProjectScripts { @('update-project.ps1','daw-classroom.psm1') }
@@ -1286,11 +1464,12 @@ function Reset-DawProjectAcl {
     }
 }
 function Invoke-DawProjectUpdate {
-    param([int]$TimeoutSeconds=1800,[switch]$Restart)
+    param([int]$TimeoutSeconds=1800,[switch]$Restart,[switch]$RestartIfChanged)
     $target=Get-DawProjectDirectory
     Assert-DawProjectOverlay $target|Out-Null
     $arguments="-PackageDirectory '$target'"
     if($Restart){$arguments+=' -Restart'}
+    elseif($RestartIfChanged){$arguments+=' -RestartIfChanged'}
     Invoke-DawUserTask 'UpdateProject' "$target\update-project.ps1" $arguments (Get-DawStateFiles).Project 'Actualización do proxecto' $TimeoutSeconds
 }
 function Get-DawProjectOverlayScript {
@@ -1438,14 +1617,13 @@ function Invoke-DawProjectOverlay {
     $packageManifest=Join-Path $package 'manifest.json'
     $image=$null
     if(Test-Path -LiteralPath $packageManifest -PathType Leaf){
-        $packageData=Get-Content -LiteralPath $packageManifest -Raw -Encoding UTF8|ConvertFrom-Json
-        $image=Get-DawPackageImages $packageData|Where-Object {$_.Name -eq (Get-DawWebImage)}|Select-Object -First 1
+        $image=Get-DawPackageWebImage (Get-Content -LiteralPath $packageManifest -Raw -Encoding UTF8|ConvertFrom-Json)
     }
     if($image){$arguments+=@((Join-Path $package $image.File),$image.Sha256.ToLowerInvariant())}
     else{$arguments+=@('-','-')}
     $files=@($Manifest.Files)
     foreach($entry in $files){$arguments+=@([string]$entry.Path,$entry.Sha256.ToLowerInvariant(),[string]$entry.Mode)}
-    $result=[ordered]@{Created=@();Replaced=@();Unchanged=@();Kept=@();Backup=$null;ImageUpdated=$null}
+    $result=[ordered]@{Created=@();Replaced=@();Unchanged=@();Kept=@();Backup=$null;ImageUpdated=$null;WebImageSha256=$(if($image){$image.Sha256})}
     foreach($line in @(Invoke-DawNative 'wsl.exe' $arguments)){
         switch -Regex ($line.Trim()){
             '^creado (.+)$' {$result.Created+=$matches[1]}

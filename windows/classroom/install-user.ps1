@@ -8,7 +8,8 @@ o seu estado e os seus lanzadores). Antes de eliminar unha distribución copia a
 (WWW_DIR, ou ~/html) en Documentos\DAW-Dev-www-<data>-<distribución>, e despois copia ese
 contido no ~/html da distribución nova. O resto do contido da distribución pérdese: o alumnado garda antes o que precise.
 Unha distribución co mesmo paquete consérvase. Se procede doutro paquete, só se substitúe
-con -Reinstall, que a elimina con todo o seu contido. Nunca se elimina unha distribución
+con -Reinstall, que a elimina con todo o seu contido, ou se o docente despregou o paquete con
+-ReplaceAccounts: daquela substitúese soa, e sen copiar nada. Nunca se elimina unha distribución
 sen o marcador do modelo. SkipVSCode omite as extensións e o VS Code Server do paquete.
 #>
 [CmdletBinding()]
@@ -46,7 +47,9 @@ try{
     $status.ModelSha256=$manifest.Sha256
     # Unha copia que quedou sen restaurar nunha execución anterior restáurase ao final desta.
     $pendingRestore=Join-Path $stateDir $stateFiles.PendingRestore
-    $legacy=Remove-DawLegacyInstall -PendingRestore $pendingRestore
+    # -Reinstall copia sempre a raíz web, tamén cun paquete despregado con -ReplaceAccounts.
+    $withoutBackup=(Test-DawPackageReplacement $manifest) -and -not $Reinstall
+    $legacy=Remove-DawLegacyInstall -PendingRestore $pendingRestore -WithoutBackup:$withoutBackup
     $status.Removed=@($legacy.Removed)
     if($legacy.Backup){$status.WebBackups+=$legacy.Backup}
     $originPath=Join-Path $stateDir ($Distribution+'.sha256')
@@ -54,18 +57,24 @@ try{
     if($Distribution -in @(Get-DawDistributions)){
         if(-not(Test-DawModelMarker $Distribution)){throw "A distribución $Distribution non é de DAW Dev; conservouse. Indicar outro nome con -Distribution."}
         $origin=if(Test-Path -LiteralPath $originPath){(Get-Content -LiteralPath $originPath -Raw -Encoding UTF8).Trim()}else{''}
-        if($origin -eq $manifest.Sha256 -and -not $Reinstall){$import=$false}
-        elseif(-not $Reinstall){throw "$Distribution procede doutro paquete. Gardar o traballo e repetir con -Reinstall, que a elimina."}
+        $plan=Get-DawInstallPlan $origin $manifest -Reinstall:$Reinstall
+        if($plan -eq 'Refuse'){throw "$Distribution procede doutro paquete. Gardar o traballo e repetir con -Reinstall, que a elimina."}
+        elseif($plan -eq 'Keep'){$import=$false}
         else{
-            # Tamén na ruta anterior do proxecto: unha conta pode non ter repetido a activación.
-            $backup=Backup-DawWebRoot $Distribution (@($project)+@(Get-DawPreviousLinuxProjectPaths)) $pendingRestore
-            if($backup){$status.WebBackups+=$backup}
+            if($plan -eq 'Discard'){Write-Output "A distribución $Distribution é dunha versión anterior: substitúese enteira, sen copiar o que ten, como indicou o docente."}
+            else{
+                # Tamén na ruta anterior do proxecto: unha conta pode non ter repetido a activación.
+                $backup=Backup-DawWebRoot $Distribution (@($project)+@(Get-DawPreviousLinuxProjectPaths)) $pendingRestore
+                if($backup){$status.WebBackups+=$backup}
+            }
             Remove-DawDistribution $Distribution
             $status.Removed+="wsl:$Distribution"
         }
     }
     if($import){
-        if(Test-Path -LiteralPath $originPath){Remove-Item -LiteralPath $originPath -Force}
+        # Os rexistros da distribución que había non din nada da nova: ata que update-project.ps1 copie
+        # os ficheiros do proxecto, a conta non está ao día (Get-DawAccountStatus).
+        foreach($path in $originPath,(Join-Path $stateDir $stateFiles.Project)){if(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path -Force}}
         # Os restos dunha importación que non chegou a rexistrarse.
         Remove-DawInstallDirectory $Distribution
         $installDir=Join-Path $env:LOCALAPPDATA "wsl\$Distribution"

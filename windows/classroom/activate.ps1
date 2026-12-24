@@ -6,7 +6,8 @@ Activa DAW Dev na conta que o executa: instala a distribución e copia os fichei
 Lánzao cada usuario desde o menú Inicio (DAW Dev > Activar DAW Dev), sen administración.
 Non deixa nada no inicio de sesión. A primeira vez retira a instalación anterior da conta.
 Repetilo é seguro: conserva a distribución e o traballo mentres o paquete sexa o mesmo.
-Reinstall substitúe unha distribución doutro paquete e elimina todo o seu contido.
+Reinstall substitúe unha distribución doutro paquete e elimina todo o seu contido. Se o docente
+despregou o paquete con -ReplaceAccounts, faise sen Reinstall e sen copiar nada.
 Distribution permite probar cunha distribución separada. NoPause omite a
 espera final. SkipVSCode omite a instalación das extensións.
 #>

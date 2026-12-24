@@ -20,7 +20,9 @@ Aula            windows/classroom/ (paquete, WinRM) ─► a mesma contorna en ~
   Code. Só usa a biblioteca estándar.
 - **`windows/daw.ps1`** busca a distribución e o proxecto, e manda a orde a `daw.sh` dentro de WSL.
 - **`windows/classroom/daw-classroom.psm1`** ten as funcións comúns do despregamento. O [README dos
-  scripts de aula](../windows/classroom/README.md) explica cada script.
+  scripts de aula](../windows/classroom/README.md) explica cada script. Cada conta ten a súa copia da
+  contorna: `Get-DawAccountStatus` compáraa co paquete do posto, e as ordes `daw-*` non arrancan a
+  dunha conta atrasada.
 - **A aula** non ten unha copia dos ficheiros: `overlay/` só leva o que é distinto, e o resto cópiase
   deste repositorio (`$sharedPaths`, no módulo).
 

@@ -22,6 +22,42 @@ Todas as ordes supoñen:
 3. **`CopyPackage` é incremental:** só transfire pola rede os ficheiros cuxo
    tamaño ou data cambiou (non volve copiar `linux.tar.gz` se non se reconstruíu)
    e comproba o SHA-256 de todo o paquete en cada posto.
+4. **`-ReplaceAccounts` só co modelo novo da [receita 6](#receita-6-modelo-novo-para-todas-as-contas-build-packageps1)**,
+   e despois de avisar ao alumnado: borra a contorna de cada conta sen copiar nada.
+
+## Que contas están ao día
+
+`CopyPackage` (ou `deploy.ps1`) deixa o paquete no posto, pero cada conta ten a súa propia
+copia da contorna, que só cambia coa activación (`daw-activate`) ou con `UpdateProject`. Para que
+ninguén siga coa anterior crendo que xa ten a nova:
+
+- **As ordes compróbano.** `daw-start*`, `daw-code*` e `daw-laravel-new` comparan a conta co
+  paquete do posto antes de arrancar nada: o modelo, os ficheiros do proxecto, a imaxe de PHP e
+  os lanzadores. Se falta algo, din que e piden `daw-activate`. `daw-stop`, `daw-status`,
+  `daw-web-root -Open` e as demais funcionan sempre, e `-Force` abre a contorna anterior para
+  sacar unha base de datos.
+- **Vale desde o primeiro momento.** `CopyPackage` renova os lanzadores de todas as contas xa
+  activadas do posto, teñan ou non a sesión aberta. Tamén os das contas que non repetiron a
+  activación desde a instalación `DAW-Aula`: esas só poden activar a nova.
+- **`Status` di quen falta**, sen que o alumnado estea conectado:
+
+  ```powershell
+  .\windows\classroom\manage.ps1 -Action Status -Classroom 34 | ForEach-Object Data |
+      Format-Table Computer, User, State, Behind
+  ```
+
+  | `State` | Significado |
+  |---|---|
+  | `Ao día` | Ten o mesmo ca o paquete do posto |
+  | `Atrasada` | `Behind` di que lle falta. `distribución` é un modelo anterior |
+  | `Anterior` | Segue coa instalación `DAW-Aula`, sen activar DAW Dev |
+  | `Sen rematar` | A activación fallou; `Error` di por que |
+
+  As contas que non aparecen nunca usaron DAW Dev nese posto. Se un posto non responde, un aviso
+  di cal é.
+
+O que se abre sen as ordes `daw-*` non se comproba: unha xanela da lista de recentes de VS Code
+pode arrancar aínda o contedor anterior ata que a conta se active.
 
 ## Táboa de decisión rápida
 
@@ -32,7 +68,7 @@ Todas as ordes supoñen:
 | Nova versión de `daw-angular:22` ou documentación sen conexión (`daw-doc-*`) | **Non** | [Receita 3](#receita-3-actualizar-angular-ou-a-documentación-sen-conexión) |
 | Nova extensión de VS Code (ex.: `onecentlin.laravel-blade`) ou actualización de VS Code nos postos (novo commit de VS Code Server) | **Non** | [Receita 4](#receita-4-extensións-de-vs-code-ou-actualización-de-vs-code-nos-postos) |
 | Varios cambios á vez (imaxes + extensións + scripts + `overlay/`) | **Non** | [Receita 5](#receita-5-posta-ao-día-completa-combinada) |
-| Cambio maior de base Debian, Docker Engine do modelo ou inicio de curso novo | **Si** | [Receita 6](#receita-6-cando-reconstruír-o-modelo-completo-build-packageps1) |
+| Cambio maior de base Debian, Docker Engine do modelo ou inicio de curso novo | **Si** | [Receita 6](#receita-6-modelo-novo-para-todas-as-contas-build-packageps1) |
 
 ---
 
@@ -70,7 +106,8 @@ Vale para cambios en `compose.yaml`, `scripts/daw.sh`, `scripts/laravel-new.sh`,
 ```
 
 - `-Restart` só recrea `backend-c` se estaba en marcha (para coller ficheiros montados novos como `scripts/laravel-new.sh` ou `compose.yaml`); se hai unha xanela de Dev Containers aberta, VS Code pedirá **Reopen in Container**.
-- Se cambiaron os lanzadores de Windows (`windows/daw.ps1` ou `install-daw-commands.ps1`), os alumnos conectados reciben os novos lanzadores automaticamente ao executar calquera orde `daw-*` ou ao repetir `daw-activate`.
+- `UpdateProject` pon ao día só as contas conectadas. As demais activan elas mesmas a seguinte vez: `daw-start` pídello.
+- Se cambiaron os lanzadores de Windows (`windows/daw.ps1` ou `install-daw-commands.ps1`), `CopyPackage` renóvaos en todas as contas xa activadas. As ordes novas aparecen ao executar calquera das que xa había.
 
 ---
 
@@ -161,10 +198,9 @@ profesor execute na sesión activa:
 
 ```powershell
 .\windows\classroom\manage.ps1 -Action InstallUser -Classroom $aula -Number $todos -ThrottleLimit 5
-.\windows\classroom\manage.ps1 -Action UpdateProject -Classroom $aula -Number $todos -ThrottleLimit 5 -Restart
 ```
 
-*(Sen `-Reinstall`, `InstallUser` nunca borra a distribución nin os datos: só actualiza lanzadores, VS Code Server e extensións `.vsix`.)*
+*(`InstallUser` fai o mesmo ca `daw-activate` na conta conectada. Co mesmo modelo, e sen `-Reinstall`, nunca borra a distribución nin os datos.)*
 
 ---
 
@@ -188,9 +224,8 @@ nova imaxe `daw-angular:22`, nova extensión `onecentlin.laravel-blade`,
 # 3. Despregar o paquete en toda a aula (en paralelo, só copia o que cambiou)
 .\windows\classroom\deploy.ps1 -Classroom $aula -Number $todos -PackageDirectory $pkg -ThrottleLimit 5
 
-# 4. Opcional: aplicar xa nas contas que teñan sesión aberta agora mesmo
+# 4. Opcional: activar xa as contas que teñan sesión aberta agora mesmo
 .\windows\classroom\manage.ps1 -Action InstallUser -Classroom $aula -Number $todos -ThrottleLimit 5
-.\windows\classroom\manage.ps1 -Action UpdateProject -Classroom $aula -Number $todos -ThrottleLimit 5 -Restart
 ```
 
 ### Que pasa co alumnado que non tiña sesión aberta?
@@ -198,7 +233,7 @@ nova imaxe `daw-angular:22`, nova extensión `onecentlin.laravel-blade`,
 Non hai que facer nada extra desde o posto do profesor. `CopyPackage` /
 `deploy.ps1` xa deixaron o paquete actualizado en `C:\ProgramData\DAW-Dev` e os
 ficheiros do proxecto en `C:\ProgramData\DAW-Dev\project`. Cando ese alumno
-inicie sesión outro día:
+inicie sesión outro día, `daw-start` ou `daw-code` pediranlle activar:
 
 - Unha única execución de **`daw-activate`** (ou **DAW Dev → Activar DAW Dev**)
   actualiza os lanzadores, as extensións de VS Code, os ficheiros do proxecto,
@@ -207,7 +242,7 @@ inicie sesión outro día:
 
 ---
 
-## Receita 6: Cando reconstruír o modelo completo (`build-package.ps1`)
+## Receita 6: Modelo novo para todas as contas (`build-package.ps1`)
 
 **Durante o curso case nunca é necesario.** Só cómpre crear un paquete novo nun
 directorio novo (`C:\DAW-Paquete-2027`) cando:
@@ -216,22 +251,54 @@ directorio novo (`C:\DAW-Paquete-2027`) cando:
 - Cambia a versión base de Debian de WSL ou o Docker Engine instalado dentro da
   distribución modelo.
 
-Se algún día despregas un modelo novo con outro SHA-256 de `linux.tar.gz`:
+Un modelo novo ten outro SHA-256 de `linux.tar.gz`, e cada conta pasa a el substituíndo a súa
+distribución enteira. Hai dúas maneiras:
 
-1. Avisa antes ao alumnado para gardar fóra de WSL `~/data`, `~/angular` e
-   calquera exportación de MariaDB (a raíz web `~/html` cópiase automaticamente
-   a `Documentos\DAW-Dev-www-...` antes de reinstalar).
-2. Constrúe e desprega nun directorio novo con `deploy.ps1 -Classroom $aula -PackageDirectory C:\DAW-Paquete-2027`.
-3. As contas xa existentes pasan ao modelo novo só se executan explicitamente
-   `daw-activate -Reinstall` (ou `manage.ps1 -Action InstallUser -Reinstall`).
+| | `-ReplaceAccounts` | Sen a opción |
+|---|---|---|
+| Que fai `daw-activate` | Substitúe a distribución | Detense: hai que executar `daw-activate -Reinstall` |
+| Copia de `~/html` | **Ningunha** | En `Documentos\DAW-Dev-www-…`, e volve ao `~/html` novo |
+| `~/data`, `~/angular` e MariaDB | Pérdense | Pérdense |
+
+Con `-ReplaceAccounts`, avisa antes ao alumnado de que garde todo fóra de WSL:
+
+```powershell
+$novo = 'C:\DAW-Paquete-2027'
+
+# 1. Construír o paquete (o directorio non pode existir) e copialo só no posto de proba
+.\windows\classroom\deploy.ps1 -Classroom $aula -Number $proba -PackageDirectory $novo -ReplaceAccounts
+#    Nunha conta dese posto: daw-start ten que pedir daw-activate, e daw-activate, instalar a nova
+.\windows\classroom\deploy.ps1 -Classroom $aula -Number $proba -PackageDirectory $novo -Verify -SkipCopy
+
+# 2. Copialo en toda a aula
+.\windows\classroom\deploy.ps1 -Classroom $aula -Number $todos -PackageDirectory $novo
+
+# 3. En clase, coas sesións abertas: activar as contas conectadas, ou que cada alumno execute
+#    daw-activate. O paquete xa está en cada posto: poden facelo todos á vez
+.\windows\classroom\manage.ps1 -Action InstallUser -Classroom $aula -Number $todos -ThrottleLimit 10
+
+# 4. Quen falta por activar
+.\windows\classroom\manage.ps1 -Action Status -Classroom $aula -Number $todos | ForEach-Object Data |
+    Where-Object State -ne 'Ao día' | Format-Table Computer, User, State, Behind
+```
+
+- A opción queda gardada no paquete: non hai que repetila no paso 2, e `deploy.ps1` avisa cada vez
+  que copia un paquete que a leva. `-ReplaceAccounts:$false` quítaa.
+- Cada conta substitúese unha soa vez. Despois xa ten o modelo do paquete, e as seguintes
+  activacións conservan o traballo.
+- Quen non active en clase non segue coa contorna anterior: `daw-start` e `daw-code` piden
+  `daw-activate` e avisan de que borra o que haxa.
+- `daw-activate -Reinstall` copia sempre `~/html` en Documentos, tamén cun paquete coa opción.
+- No equipo do profesor, `install-package.ps1` non herda a opción: hai que indicala alí tamén.
 
 ---
 
 ## Comprobación posterior e diagnóstico
 
 ```powershell
-# Ver o estado de activación por usuario en toda a aula (non modifica nada)
-.\windows\classroom\manage.ps1 -Action Status -Classroom $aula -Number $todos
+# Que contas están ao día e que lles falta ás demais (non modifica nada)
+.\windows\classroom\manage.ps1 -Action Status -Classroom $aula -Number $todos | ForEach-Object Data |
+    Format-Table Computer, User, State, Behind
 
 # Verificar as contas conectadas (Apache, MariaDB, documentación, VS Code Server e extensións)
 .\windows\classroom\deploy.ps1 -Classroom $aula -Number $todos -PackageDirectory $pkg -Verify -SkipCopy
