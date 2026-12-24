@@ -23,7 +23,7 @@ services:
     image: ${DAW_PHP_IMAGE:-ghcr.io/miguelfm/daw-php}:${PHP_VERSION:-8.6}
     ports:
       - "${WEB_PORT:-127.0.0.1:80}:80"
-      # Servidor de desenvolvemento de Laravel (`php artisan serve --host=0.0.0.0`) e Vite (`npm run dev -- --host 0.0.0.0`)
+      # Servidor de desenvolvemento de Laravel (`php artisan serve`) e Vite (`npm run dev -- --host 0.0.0.0`)
       - "${LARAVEL_PORT:-127.0.0.1:8000}:8000"
       - "${VITE_PORT:-127.0.0.1:5173}:5173"
     volumes:
@@ -33,6 +33,8 @@ services:
       - ./scripts/laravel-new.sh:/usr/local/bin/daw-laravel-new:ro
     environment:
       XDEBUG_MODE: ${XDEBUG_MODE:-debug,develop}
+      # Enderezo de `php artisan serve` e `composer run dev`: Docker non chega ao seu 127.0.0.1
+      SERVER_HOST: 0.0.0.0
       # Credenciais dispoñibles en PHP con getenv('DB_HOST')...
       DB_HOST: db
       DB_NAME: ${DB_NAME:-dwcs}
@@ -142,6 +144,31 @@ services:
       start_period: 10s
       start_interval: 1s
 
+  # PFC (proxecto de fin de ciclo): Laravel e Angular no mesmo contedor, sen Apache nin SSH. Só o
+  # usa o Dev Container «DAW PFC» (daw-code-pfc). VS Code reenvía os portos desde dentro: como non
+  # os publica, pode estar aberto á vez ca backend e frontend.
+  pfc:
+    profiles: ["pfc"]
+    container_name: pfc-c
+    hostname: pfc
+    # A imaxe do backend, que trae tamén Node.js e Angular CLI
+    image: ${DAW_PHP_IMAGE:-ghcr.io/miguelfm/daw-php}:${PHP_VERSION:-8.6}
+    command: sleep infinity
+    # init atende a orde de parar, que sleep ignora; a imaxe pide outro sinal, o de Apache.
+    init: true
+    stop_signal: SIGTERM
+    volumes:
+      # Inicio de ad: servidor de VS Code e as súas extensións, cachés de Composer e npm, navegador
+      # de Playwright
+      - pfc_home:/home/ad
+      - ${WWW_DIR:-./www}:/home/ad/html
+    environment:
+      XDEBUG_MODE: ${XDEBUG_MODE:-debug,develop}
+      # VS Code execútase dentro do contedor: Xdebug conecta a localhost
+      XDEBUG_CONFIG: client_host=localhost
+      # VS Code conecta por IPv4; sen isto, ng serve escoitaría só en IPv6
+      NODE_OPTIONS: --dns-result-order=ipv4first
+
   # Documentación sen conexión do proxecto daw-doc: o manual de PHP, a referencia
   # de HTML, HTTP e CSS de MDN e Laravel. O perfil fai que só arranquen con daw-start-doc.
   doc-php:
@@ -176,3 +203,4 @@ volumes:
     external: ${DB_VOLUME_EXTERNAL:-false}
   angular_home:
   angular_claves:
+  pfc_home:

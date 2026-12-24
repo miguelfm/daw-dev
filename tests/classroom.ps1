@@ -911,7 +911,7 @@ foreach(`$n in `$Number){
         $compose=[IO.File]::ReadAllText((Join-Path $script:Repo 'compose.yaml'))
         Assert ($compose.Contains('profiles: ["frontend"]') -and $compose.Contains('./angular:/home/node/proxectos') -and $compose.Contains('127.0.0.1:2222') -and $compose.Contains('127.0.0.1:4200'))
         $sh=[IO.File]::ReadAllText((Join-Path $script:Repo 'scripts/daw.sh'))
-        foreach($s in '--profile frontend --profile doc stop','--profile frontend up -d --wait --wait-timeout 300 frontend','--profile frontend --profile doc logs','daw-start-frontend|daw-start-angular) ACTION="start-frontend"'){Assert ($sh.Contains($s)) "Missing in daw.sh: $s"}
+        foreach($s in '--profile frontend --profile doc --profile pfc stop','--profile frontend up -d --wait --wait-timeout 300 frontend','--profile frontend --profile doc --profile pfc logs','daw-start-frontend|daw-start-angular) ACTION="start-frontend"'){Assert ($sh.Contains($s)) "Missing in daw.sh: $s"}
         $daw=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/daw.ps1'))
         Assert ($daw.Contains("{ `$_ -in 'start-frontend', 'start-angular' } { `$dawAction = 'start-frontend' }") -and $daw.Contains('--exec env DAW_SKIP_SSH_SETUP=1 bash scripts/daw.sh $dawAction'))
         # daw.ps1 names no service: it works with a project of another version. Only the
@@ -920,7 +920,7 @@ foreach(`$n in `$Number){
         Assert ($compose.Count -eq 1 -and $compose[0].Value -match '--profile angular up .* angular$') (($compose|ForEach-Object Value) -join ' | ')
         $install=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/install-daw-commands.ps1'))
         Assert ($install.Contains("'daw-start-frontend' = 'start-frontend'") -and $install.Contains("'daw-start-angular' = 'start-frontend'"))
-        Assert ($install.Contains("'daw-code-frontend' = 'code-frontend'") -and $install.Contains("'daw-code-angular' = 'code-frontend'"))
+        Assert ($install.Contains("'daw-code-frontend' = 'code-frontend'") -and $install.Contains("'daw-code-angular' = 'code-frontend'") -and $install.Contains("'daw-code-pfc' = 'code-pfc'"))
     }
     Test 'the MariaDB health check changes the previous default password and reaches the classroom' {
         $compose=[IO.File]::ReadAllText((Join-Path $script:Repo 'compose.yaml'))
@@ -939,11 +939,11 @@ foreach(`$n in `$Number){
         Assert ([IO.File]::ReadAllText((Join-Path $script:Repo 'windows/install-daw-commands.ps1')).Contains("'daw-start-doc' = 'start-doc'"))
     }
     Test 'containers are named by role: service = hostname, container with -c' {
-        $config=try{(& docker compose -f (Join-Path $script:Repo 'compose.yaml') --profile frontend --profile doc config --format json 2>$null) -join "`n"}catch{$null}
+        $config=try{(& docker compose -f (Join-Path $script:Repo 'compose.yaml') --profile frontend --profile doc --profile pfc config --format json 2>$null) -join "`n"}catch{$null}
         if(-not $config -or $LASTEXITCODE -ne 0){$global:LASTEXITCODE=0;return}
         $services=($config|ConvertFrom-Json).services
         $names=@($services.PSObject.Properties.Name|Sort-Object)
-        Assert (($names -join ',') -eq 'backend,db,db-admin,doc-laravel,doc-php,doc-web,frontend') ($names -join ',')
+        Assert (($names -join ',') -eq 'backend,db,db-admin,doc-laravel,doc-php,doc-web,frontend,pfc') ($names -join ',')
         foreach($n in $names){$s=$services.$n;Assert ($s.hostname -ceq $n -and $s.container_name -ceq "$n-c") "${n}: $($s.hostname) $($s.container_name)"}
         $sh=[IO.File]::ReadAllText((Join-Path $script:Repo 'scripts/daw.sh'))
         Assert ($sh.Contains("OLD_SERVICES='web:backend phpmyadmin:db-admin angular:frontend doc-devdocs:doc-web'"))
@@ -1032,6 +1032,8 @@ foreach(`$n in `$Number){
         # Os que non son do repositorio: o código do alumnado e a chave que crea daw-start-frontend.
         $mounts=@($mounts|Where-Object {$_ -notin @('angular','docker/angular/ssh-key.pub')}|Sort-Object -Unique)
         Assert ($mounts.Count -ge 5 -and 'docker/mariadb/init' -in $mounts) "Mounts not found: $mounts"
+        # daw-code-pfc monta este cartafol enteiro no contedor que crea o proxecto.
+        $mounts+='scripts/pfc'
         foreach($p in $mounts){
             $source=@($script:Repo,(Join-Path $script:Repo 'windows/classroom/overlay')|ForEach-Object {Join-Path $_ $p}|Where-Object {Test-Path -LiteralPath $_})[0]
             Assert ([bool]$source) "Mounted but not in the repository: $p"
@@ -1384,6 +1386,68 @@ foreach(`$n in `$Number){
             $codeStarts.Clear()
             Throws { & $dawPath -Action code-frontend -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad } 'daw-start-frontend'
             Assert ($codeStarts.Count -eq 0) ($codeStarts|ConvertTo-Json -Depth 4)
+        }finally{
+            foreach($k in $saved.Keys){
+                if($null -eq $saved[$k]){Remove-Item "env:$k" -ErrorAction SilentlyContinue}else{Set-Item "env:$k" $saved[$k]}
+            }
+        }
+    }
+    Test 'daw-code-pfc prepares the final project in WSL and opens the folder it prints' {
+        $dawPath=Join-Path $script:Repo 'windows/daw.ps1'
+        $fakeRoot=Join-Path $script:Temp 'fake-code-pfc'
+        $fakeExtDir=Join-Path $fakeRoot 'ext';$fakeEmptyExtDir=Join-Path $fakeRoot 'ext-empty'
+        New-Item -ItemType Directory -Path (Join-Path $fakeRoot 'bin'),(Join-Path $fakeExtDir 'ms-vscode-remote.remote-containers-0.440.0'),$fakeEmptyExtDir -Force|Out-Null
+        $fakeCodeCmd=Join-Path $fakeRoot 'bin/code.cmd'
+        [IO.File]::WriteAllText($fakeCodeCmd,'@echo off');[IO.File]::WriteAllText((Join-Path $fakeRoot 'Code.exe'),'fake')
+        $saved=@{}
+        foreach($k in 'DAW_SKIP_LAUNCHER_REPAIR','DAW_CODE_CMD','DAW_VSCODE_EXTENSIONS_DIR','DAW_PACKAGE_DIR'){$saved[$k]=[Environment]::GetEnvironmentVariable($k)}
+        try{
+            $env:DAW_SKIP_LAUNCHER_REPAIR='1'
+            $env:DAW_CODE_CMD=$fakeCodeCmd
+            $env:DAW_VSCODE_EXTENSIONS_DIR=$fakeExtDir
+            $env:DAW_PACKAGE_DIR=Join-Path $fakeRoot 'no-classroom-pkg'
+            $wslCalls=[Collections.ArrayList]::new()
+            $codeStarts=[Collections.ArrayList]::new()
+            $pfcStatus=0
+            function wsl.exe {
+                $joined=$args -join ' '
+                $null=$wslCalls.Add($joined)
+                $global:LASTEXITCODE=0
+                if($joined -match '-l -q --running'){ return @('linux') }
+                if($joined -match 'prepare-pfc (\S+)$'){ $global:LASTEXITCODE=$pfcStatus; if(-not $pfcStatus){ return "/home/ad/html/$($Matches[1])" }; return }
+                if($joined -match 'cat .*/html/(\S+)/\.devcontainer/devcontainer\.json$'){ return @('{','  // comment',"  ""workspaceFolder"": ""/home/ad/html/$($Matches[1])""",'}') }
+            }
+            function Start-Process {
+                param($FilePath,$ArgumentList,$WorkingDirectory)
+                $null=$codeStarts.Add(@{FilePath=$FilePath;ArgumentList=@($ArgumentList)})
+            }
+            $index={param($text) for($n=0;$n -lt $wslCalls.Count;$n++){if($wslCalls[$n].Contains($text)){return $n}};return -1}
+
+            # 1. The project named pfc, or the one the student names.
+            foreach($case in @{Extra=@();Name='pfc'},@{Extra=@('tenda');Name='tenda'}){
+                $wslCalls.Clear(); $codeStarts.Clear()
+                $extra=$case.Extra;$name=$case.Name
+                $null=& $dawPath -Action code-pfc -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad @extra
+                Assert ($codeStarts.Count -eq 1 -and $codeStarts[0].ArgumentList[0] -eq '--folder-uri' -and $codeStarts[0].ArgumentList[1] -match "^vscode-remote://dev-container\+([0-9a-f]+)/home/ad/html/$name$") ($codeStarts|ConvertTo-Json -Depth 4)
+                $hex=$Matches[1]
+                $payload=[Text.Encoding]::UTF8.GetString([byte[]]@(for($i=0;$i -lt $hex.Length;$i+=2){[Convert]::ToByte($hex.Substring($i,2),16)}))|ConvertFrom-Json
+                Assert ($payload.hostPath -ceq "\\wsl.localhost\linux\home\ad\html\$name" -and $payload.configFile.path -ceq "/home/ad/html/$name/.devcontainer/devcontainer.json") ($payload|ConvertTo-Json -Compress)
+                $docker=& $index 'docker info';$create=& $index "scripts/daw.sh prepare-pfc $name";$prepare=& $index 'scripts/daw.sh prepare-devcontainer pfc'
+                Assert ($docker -ge 0 -and $docker -lt $create -and $create -lt $prepare) ($wslCalls|Out-String)
+            }
+            # 2. Without the container, the same folder.
+            $codeStarts.Clear()
+            $null=& $dawPath -Action code-pfc -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad -Local
+            Assert ($codeStarts[0].ArgumentList[0] -ceq '"\\wsl.localhost\linux\home\ad\html\pfc"') ($codeStarts|ConvertTo-Json -Depth 4)
+            # 3. If WSL could not prepare it, nothing opens and the error code gets out.
+            $codeStarts.Clear();$pfcStatus=1
+            $null=& $dawPath -Action code-pfc -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad
+            Assert ($LASTEXITCODE -eq 1 -and $codeStarts.Count -eq 0) "Exit $LASTEXITCODE"
+            # 4. Without the extension it says so before creating the project.
+            $env:DAW_VSCODE_EXTENSIONS_DIR=$fakeEmptyExtDir
+            $wslCalls.Clear()
+            Throws { & $dawPath -Action code-pfc -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad } 'required for daw-code-pfc'
+            Assert ((& $index 'prepare-pfc') -eq -1 -and $codeStarts.Count -eq 0) ($wslCalls|Out-String)
         }finally{
             foreach($k in $saved.Keys){
                 if($null -eq $saved[$k]){Remove-Item "env:$k" -ErrorAction SilentlyContinue}else{Set-Item "env:$k" $saved[$k]}

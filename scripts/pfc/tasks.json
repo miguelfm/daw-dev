@@ -1,0 +1,52 @@
+{
+    // F5 arrinca as dúas tarefas (launch.json). Tamén están en Terminal > Executar tarefa.
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "PFC",
+            "dependsOn": ["API (Laravel)", "Cliente (Angular)"],
+            "problemMatcher": []
+        },
+        {
+            "label": "API (Laravel)",
+            "type": "shell",
+            "command": "php artisan serve",
+            "options": { "cwd": "${workspaceFolder}/backend" },
+            "isBackground": true,
+            "problemMatcher": {
+                "owner": "php",
+                "fileLocation": "absolute",
+                "pattern": {
+                    "regexp": "^PHP ((?:Parse|Fatal) error: .*) in (/.*) on line (\\d+)$",
+                    "message": 1,
+                    "file": 2,
+                    "line": 3
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "Starting Laravel development server",
+                    "endsPattern": "Server running on"
+                }
+            },
+            "presentation": { "group": "pfc" }
+        },
+        {
+            "label": "Cliente (Angular)",
+            "type": "shell",
+            "command": "npm start",
+            "options": { "cwd": "${workspaceFolder}/frontend" },
+            "isBackground": true,
+            "problemMatcher": {
+                "owner": "typescript",
+                "fileLocation": ["relative", "${workspaceFolder}/frontend"],
+                "pattern": "$tsc",
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "Changes detected",
+                    "endsPattern": "bundle generation (complete|failed)"
+                }
+            },
+            "presentation": { "group": "pfc" }
+        }
+    ]
+}

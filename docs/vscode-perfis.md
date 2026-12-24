@@ -10,8 +10,8 @@ seus nomes reais.
 | DWCS, 2º DAW | `DWCS - PHP` | O código web (`~/html` na aula, `~/Documents/daw/html` con `install-linux.sh`) ou a raíz do repositorio, reaberta no contedor |
 
 En Linux e macOS, `daw-code` abre sempre o perfil `DWCS - PHP`: se o teu ten outro
-nome, cámbiallo, porque VS Code crearía un baleiro. `daw-code-frontend` non indica perfil: os proxectos
-de Angular ábrense co que teñas asociado ao seu cartafol ou, se non, co predeterminado, que precisa a
+nome, cámbiallo, porque VS Code crearía un baleiro. `daw-code-frontend` e `daw-code-pfc` non indican
+perfil: ábrense co que teñas asociado ao seu cartafol ou, se non, co predeterminado, que precisa a
 extensión Dev Containers.
 
 `daw-dev` prepara actualmente a contorna PHP. O perfil de Java precisa o seu

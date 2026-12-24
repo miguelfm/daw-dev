@@ -335,7 +335,8 @@ $dawAction = $null
 switch ($Action.ToLowerInvariant()) {
     { $_ -in 'help', '--help' } {
         Write-Output 'Usage: daw-start | daw-start-all | daw-start-db | daw-start-frontend | daw-start-doc'
-        Write-Output '       daw-stop | daw-stop-all | daw-stop-doc | daw-status | daw-logs | daw-code | daw-code-frontend'
+        Write-Output '       daw-stop | daw-stop-all | daw-stop-doc | daw-status | daw-logs'
+        Write-Output '       daw-code | daw-code-frontend | daw-code-pfc [name]'
         Write-Output '       daw-shell | daw-wsl-shell | daw-laravel-new | daw-web-root [-Open] | daw-activate | daw-help'
         Write-Output '  daw-activate: install or update the classroom setup from its deployed package.'
         Write-Output '                -Reinstall replaces a distribution from another package and deletes all its files.'
@@ -361,10 +362,13 @@ switch ($Action.ToLowerInvariant()) {
         Write-Output '  daw-code-frontend: open the Angular projects directly in their Dev Container, without SSH.'
         Write-Output '                     Also accepts -Wsl and -Local.'
         Write-Output '  daw-code-angular: alias for daw-code-frontend.'
+        Write-Output '  daw-code-pfc [name]: open the final project, with Laravel and Angular in one window.'
+        Write-Output '                     The first time it creates the project in the web root (pfc by default).'
+        Write-Output '                     Also accepts -Wsl and -Local.'
         Write-Output '  daw-web-root: show the Windows and WSL paths to the Apache web root.'
         Write-Output '                Add -Open to open the Windows path in File Explorer.'
         Write-Output '  daw-www: show only the Windows path (also accepts -Open).'
-        Write-Output '  Containers: backend-c, db-c, db-admin-c, frontend-c, doc-php-c, doc-web-c and doc-laravel-c.'
+        Write-Output '  Containers: backend-c, db-c, db-admin-c, frontend-c, pfc-c, doc-php-c, doc-web-c and doc-laravel-c.'
         exit 0
     }
     'activate' {
@@ -376,10 +380,12 @@ switch ($Action.ToLowerInvariant()) {
         & $activator -Distribution $Distribution -Reinstall:$Reinstall -SkipVSCode:$SkipVSCode -NoPause
         exit $LASTEXITCODE
     }
-    { $_ -in 'code', 'code-frontend', 'code-angular' } {
-        # daw-code abre o código web no backend; daw-code-frontend, os proxectos de Angular no frontend.
-        $codeFrontend = $_ -ne 'code'
-        $codeService = if ($codeFrontend) { 'frontend' } else { 'backend' }
+    { $_ -in 'code', 'code-frontend', 'code-angular', 'code-pfc' } {
+        # daw-code abre o código web no backend; daw-code-frontend, os proxectos de Angular no
+        # frontend; daw-code-pfc, o proxecto de fin de ciclo, con Laravel e Angular, en pfc.
+        $codeService = if ($_ -eq 'code') { 'backend' } elseif ($_ -eq 'code-pfc') { 'pfc' } else { 'frontend' }
+        $codeFrontend = $codeService -eq 'frontend'
+        $codePfc = $codeService -eq 'pfc'
         if (($Local -and $Container) -or ($Local -and $Wsl) -or ($Wsl -and $Container)) {
             throw 'Choose only one of -Container, -Wsl or -Local.'
         }
@@ -398,21 +404,47 @@ switch ($Action.ToLowerInvariant()) {
         $targetPath = $ProjectPath
         $workspacePath = $ProjectPath
         $useWslRemote = $ProjectPath.StartsWith('/') -and -not $Local
-        # Fóra do contedor non hai Node nin Angular CLI: sen el, daw-code-frontend non abre outra cousa.
-        $explicitContainer = $Container -or $codeFrontend
+        # Fóra do contedor non hai Node nin Angular CLI: sen el, daw-code-frontend e daw-code-pfc non
+        # abren outra cousa.
+        $explicitContainer = $Container -or $codeFrontend -or $codePfc
         $extensionError = if ($codeFrontend) {
             'The Dev Containers extension is required for daw-code-frontend. Without it, connect by SSH: daw-start-frontend.'
+        } elseif ($codePfc) { 'The Dev Containers extension is required for daw-code-pfc.'
         } else { 'The Dev Containers extension is required for daw-code -Container.' }
         $openContainer = -not $Local -and -not $Wsl
         $extensions = if ($env:DAW_VSCODE_EXTENSIONS_DIR) { $env:DAW_VSCODE_EXTENSIONS_DIR } else { Join-Path $env:USERPROFILE '.vscode\extensions' }
         if ($ProjectPath.StartsWith('/')) {
             & wsl.exe @wslArgs --exec test -d $ProjectPath
             if ($LASTEXITCODE -ne 0) { throw "The project directory is unavailable in ${Distribution}:$ProjectPath" }
+        }
+        if ($codePfc) {
+            if ($openContainer -and -not (Get-ChildItem -LiteralPath $extensions -Directory -Filter 'ms-vscode-remote.remote-containers-*' -ErrorAction SilentlyContinue)) {
+                throw $extensionError
+            }
+            Wait-DawDocker
+            # Crea o proxecto a primeira vez, ou instala o que lle falta a un clonado. A ruta vén pola
+            # saída normal; as mensaxes, pola de erros, vense na consola segundo saen.
+            $pfcName = if ($extraArgs.Count) { [string]$extraArgs[0] } else { 'pfc' }
+            $previousEncoding = [Console]::OutputEncoding
+            try {
+                [Console]::OutputEncoding = [Text.Encoding]::UTF8
+                $prepared = @(& wsl.exe @wslArgs --cd $ProjectPath --exec bash scripts/daw.sh prepare-pfc $pfcName)
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                $workspacePath = ([string]$prepared[-1]).Trim()
+                if (-not $ProjectPath.StartsWith('/')) {
+                    $targetPath = ((& wsl.exe @wslArgs --exec wslpath -w $workspacePath) -join '').Trim()
+                    if ($LASTEXITCODE -ne 0 -or -not $targetPath) { throw "Could not translate the project directory to a Windows path: $workspacePath" }
+                }
+            } finally {
+                [Console]::OutputEncoding = $previousEncoding
+            }
+        }
+        if ($ProjectPath.StartsWith('/')) {
             # Na aula, a contorna está en ~/.daw e o espazo de traballo de VS Code é o código web,
             # ~/html, coa súa configuración (.vscode e .devcontainer); o de Angular, ~/angular.
             if ($codeFrontend) {
                 $workspacePath = ($ProjectPath.TrimEnd('/') -replace '/\.daw$', '') + '/angular'
-            } elseif ($ProjectPath.TrimEnd('/') -match '^(.*)/\.daw$') {
+            } elseif (-not $codePfc -and $ProjectPath.TrimEnd('/') -match '^(.*)/\.daw$') {
                 $html = $Matches[1] + '/html'
                 & wsl.exe @wslArgs --exec test -d "$html/.devcontainer"
                 if ($LASTEXITCODE -eq 0) { $workspacePath = $html }

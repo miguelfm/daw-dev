@@ -33,6 +33,9 @@ Para Laravel (DWCS), consulta a guía de uso ([Markdown](docs/guia-laravel-alumn
 Para Angular (DWCC), consulta a guía de uso ([Markdown](docs/guia-angular-alumnado.md) ·
 [PDF](docs/guia-angular-alumnado.pdf)) e o [procedemento para comparar o rendemento en WSL2 e VirtualBox](docs/rendemento-angular-wsl2-virtualbox.md).
 
+Para o proxecto de fin de ciclo, con Laravel, Angular e MariaDB nun só repositorio, consulta a guía de uso
+([Markdown](docs/guia-pfc-alumnado.md) · [PDF](docs/guia-pfc-alumnado.pdf)).
+
 ## Posta en marcha
 
 Se xa tiñas unha instalación de `dwcs-php`, segue a [guía de migración a daw-dev](docs/renomeado-daw-dev.md)
@@ -221,7 +224,8 @@ como alternativa, descarga a última release de `daw-doc` verificando `SHA256SUM
 web se ten o seu propio `.devcontainer`, como `~/html` na aula ou cun `WWW_DIR` fóra do proxecto,
 ou o proxecto); acepta `--local` para abrir o cartafol local sen contedor e `--container` como alias.
 `daw-code-frontend` fai o mesmo cos proxectos de Angular, no contedor `frontend` e sen SSH; ábreos co perfil
-de VS Code que teñas asociado ao cartafol, ou co predeterminado.
+de VS Code que teñas asociado ao cartafol, ou co predeterminado. `daw-code-pfc` crea e abre o proxecto de fin
+de ciclo, con Laravel e Angular na mesma xanela.
 Se xa tes un publicador persoal `daw-publicar`, o instalador consérvao.
 
 Estes atallos permiten controlar a contorna desde calquera cartafol. Escolle o bloque correspondente
@@ -249,6 +253,7 @@ terminal para cargar os nomes actualizados.
 | `daw-web-root` | Amosa a ruta nativa en Linux e macOS. En Windows con WSL amosa a ruta do Explorador seguida da de Debian. |
 | `daw-code` | Abre directamente o Dev Container do backend en VS Code (`~/html` na aula). Acepta `-Wsl` e `-Local` en Windows, ou `--local` en Linux/macOS (`-Container`/`--container` é alias). |
 | `daw-code-frontend` | Abre os proxectos de Angular en VS Code, no Dev Container do frontend. Ten as mesmas opcións ca `daw-code`; `daw-code-angular` é alias. |
+| `daw-code-pfc [nome]` | Abre en VS Code o proxecto de fin de ciclo (`pfc`, se non se indica outro nome), con Laravel e Angular. A primeira vez créao na raíz web. Ten as mesmas opcións ca `daw-code`. |
 | `daw-help` | Mostra os comandos dispoñibles. |
 
 `daw-start` usa [`--no-deps`](https://docs.docker.com/reference/cli/docker/compose/up/) porque `backend` ten
@@ -488,7 +493,21 @@ precisa SSH, chaves nin o porto 2222, e segue as regras da táboa anterior, con 
   por IPv4, e `ng serve` escoitaría só en IPv6: `NODE_OPTIONS=--dns-result-order=ipv4first`, en
   `compose.devcontainer.yaml`, fai que funcionen `npm start` e `F5` sen `--host` nin cambios nos proxectos.
 
-Ao pechar unha das dúas xanelas, VS Code para só o seu contedor.
+### O Dev Container do proxecto de fin de ciclo
+
+`daw-code-pfc` traballa no servizo `pfc` (contedor `pfc-c`): a mesma imaxe ca `backend`, que tamén trae Node.js e
+Angular CLI, co usuario `ad`. Ao ser outro servizo, as xanelas «DAW PHP», «DAW Angular» e «DAW PFC» poden estar
+abertas á vez, e pechar unha para só o seu contedor.
+
+- **Creación.** `scripts/pfc/new.sh`, nun contedor temporal, crea `<raíz web>/<nome>` con `backend/` (Laravel),
+  `frontend/` (Angular), `.vscode/` e un repositorio de Git. `scripts/pfc/database.sh` crea a súa base de datos:
+  `pfc`, ou `pfc_<nome>`. Nun proxecto clonado, só instala as dependencias e crea `backend/.env`. Un cartafol con
+  outro contido ábrese sen tocalo.
+- **Definición.** `<nome>/.devcontainer/` ten as rutas deste equipo. Xéraa `daw-code-pfc` cada vez, desde
+  `scripts/pfc/devcontainer.json`, e non vai en Git. Se pos a túa propia definición, respéctaa.
+- **Portos.** `compose.yaml` non publica ningún: VS Code reenvía o 4200 e o 8000. O servidor de Angular pásalle a
+  Laravel `/api`, `/sanctum` e `/storage` (`frontend/proxy.conf.json`), así que non fai falta CORS.
+- **Xdebug** conecta a `localhost`, dentro do contedor.
 
 ### Outras notas
 

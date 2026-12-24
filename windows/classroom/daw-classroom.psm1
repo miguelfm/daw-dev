@@ -1176,8 +1176,12 @@ function New-DawProjectStage {
         'docs/guia-daw-dev.md','docs/guia-daw-dev.pdf',
         'docs/guia-laravel-alumnado.md','docs/guia-laravel-alumnado.pdf',
         'docs/guia-angular-alumnado.md','docs/guia-angular-alumnado.pdf',
+        'docs/guia-pfc-alumnado.md','docs/guia-pfc-alumnado.pdf',
         'docs/wsl2-alumnado.md','docs/vscode-perfis.md','docs/windows11-contedores.md',
         'scripts/daw.sh','scripts/daw_helpers.py','scripts/check.sh','scripts/keep-alive.sh','scripts/setup-angular.sh','scripts/laravel-new.sh',
+        # daw-code-pfc: o creador do proxecto e os seus modelos (todo scripts/pfc).
+        'scripts/pfc/new.sh','scripts/pfc/database.sh','scripts/pfc/devcontainer.json','scripts/pfc/tasks.json',
+        'scripts/pfc/launch.json','scripts/pfc/proxy.conf.json','scripts/pfc/README.md',
         # Todo o que monta compose.yaml ten que estar aquí: compróbao tests/classroom.ps1.
         'compose.yaml','docker/apache/daw-dev.conf','docker/mariadb/healthcheck.sh','docker/mariadb/init/01-exemplo.sql',
         'docker/angular/.dockerignore','docker/angular/Dockerfile','docker/angular/entrypoint.sh'

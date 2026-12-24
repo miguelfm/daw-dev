@@ -26,7 +26,7 @@ flock -n 9 || exit 0
 INTERVALO=${DAW_KEEP_ALIVE_INTERVAL:-20}
 sen_contedores=0
 while ((sen_contedores < 3)); do
-    ids=$(docker compose "${COMPOSE_ARGS[@]}" --profile frontend --profile doc ps --status running -q 2>/dev/null) || ids=
+    ids=$(docker compose "${COMPOSE_ARGS[@]}" --profile frontend --profile doc --profile pfc ps --status running -q 2>/dev/null) || ids=
     if [[ -n $ids ]]; then
         sen_contedores=0
     else

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Alternate daw-start and Dev Containers on one container, with real Docker: PHP and Angular.
+Create a final project (daw-code-pfc), run its two servers and take it to another folder with Git.
 
 Dev Containers reuses whatever container of the service exists, and Compose recreates a Dev Container's.
 The main scenarios use the classroom layout: the environment in ~/.daw, and the web code and the
 Angular projects, with their VS Code settings, in ~/html and ~/angular. Shorter ones use the
 repository layout of personal installs. They run at the same time, each on a copy with its own
 project name, container names and ports, so they leave the user's containers alone. They need
-Docker, the backend and frontend images and the Dev Containers CLI (DEVCONTAINER_BIN,
-`devcontainer` by default).
+Docker, the backend and frontend images, the Dev Containers CLI (DEVCONTAINER_BIN, `devcontainer`
+by default) and, for the final project, the npm and Composer registries.
 """
 import concurrent.futures, json, os, pathlib, shutil, subprocess, tempfile, time
 
@@ -16,7 +17,7 @@ devcontainer = os.environ.get('DEVCONTAINER_BIN', 'devcontainer')
 CLASSROOM = repo / 'windows/classroom/overlay'
 
 
-def override(name, ports, mounts='', angular=''):
+def override(name, ports, mounts='', angular='', pfc=''):
     web, db, admin, ssh, ng = ports
     return f'''services:
   backend:
@@ -31,7 +32,9 @@ def override(name, ports, mounts='', angular=''):
   frontend:
     container_name: {name}-frontend-c
     ports: !override ["127.0.0.1:{ssh}:22", "127.0.0.1:{ng}:4200"]
-{angular}'''
+{angular}  pfc:
+    container_name: {name}-pfc-c
+{pfc}'''
 
 
 # As in the classroom override: the web code and the task data, in the home next to ~/.daw.
@@ -42,6 +45,9 @@ CLASSROOM_MOUNTS = '''    volumes:
 '''
 CLASSROOM_ANGULAR = '''    volumes:
       - ../angular:/home/node/proxectos
+'''
+CLASSROOM_PFC = '''    volumes:
+      - ../html:/home/ad/html
 '''
 
 
@@ -78,7 +84,7 @@ class Env:
                                       f'USER_UID={os.getuid()}\nUSER_GID={os.getgid()}\n')
 
     def web(self, service='backend'):
-        ids = run('docker', 'compose', '-p', self.compose_name, '--profile', 'frontend', 'ps', '--all', '--quiet', service,
+        ids = run('docker', 'compose', '-p', self.compose_name, '--profile', '*', 'ps', '--all', '--quiet', service,
                   cwd=self.project).split()
         assert len(ids) == 1, ids
         info = json.loads(run('docker', 'inspect', ids[0]))[0]
@@ -105,7 +111,7 @@ class Env:
         return out
 
     def down(self):
-        run('docker', 'compose', '-p', self.compose_name, '--profile', 'frontend', '--profile', 'doc', 'down', '-v',
+        run('docker', 'compose', '-p', self.compose_name, '--profile', '*', 'down', '-v',
             '--remove-orphans', cwd=self.project, check=False)
         # By tag and without -f: the user's own Dev Container can share the image, with another tag.
         for tag in self.images:
@@ -264,6 +270,10 @@ def angular_classroom(tmp):
         out = inside('pwd; whoami; cat app.txt; ng version 2>/dev/null; touch ~/kept')
         check('Angular: it opens in the projects folder, as node and with Angular CLI',
               out.startswith('/home/node/proxectos\nnode\nstudent work') and 'Angular CLI' in out, out)
+        # A cloned project may start with F5: a question in its terminal would stop it.
+        out = inside("export SHELL=/bin/bash; timeout 30 script -qc 'ng config -g cli.analytics' /dev/null < /dev/null; bash -ic 'complete -p ng' 2>/dev/null")
+        check('Angular: the first ng in a terminal asks nothing, and Tab completes its commands',
+              'autocompletion' not in out and out.rstrip().endswith(' ng'), out)
         # VS Code forwards the port over IPv4. On 24-12-2026 ng serve and F5 listened only on [::1].
         out = inside("node -e \"require('net').createServer().listen(0,'localhost',function(){console.log(this.address().address);this.close()})\"")
         check('Angular: a server on localhost listens where VS Code forwards the port', out.strip() == '127.0.0.1', out)
@@ -332,8 +342,97 @@ def angular_repository(tmp):
         env.down()
 
 
+def final_project(tmp):
+    # daw-code-pfc: ~/html/pfc, with Laravel and Angular in one repository and one container.
+    home = pathlib.Path(tmp) / 'aula-pfc/home'
+    project, html = home / '.daw', home / 'html'
+    copy_repository(project)
+    shutil.move(project / 'www', html)
+    shutil.copytree(CLASSROOM / 'html', html, dirs_exist_ok=True)
+    shutil.copy(repo / '.vscode/settings.json', html / '.vscode/settings.json')
+    (home / 'data').mkdir()
+    pfc = html / 'pfc'
+    env, php = Env(project, pfc, 'aula-pfc'), Env(project, html, 'aula-pfc')
+    (project / 'compose.override.yaml').write_text(
+        override('aula-pfc', (18220, 13446, 18221, 12262, 14240), CLASSROOM_MOUNTS, pfc=CLASSROOM_PFC))
+
+    def prepare(name):
+        r = subprocess.run(['bash', 'scripts/daw.sh', 'prepare-pfc', name], cwd=project, capture_output=True, encoding='utf-8')
+        assert r.returncode == 0 and r.stdout == f'{html / name}\n', (r.returncode, r.stdout, r.stderr)
+
+    def inside(command, workspace=pfc):
+        return run(devcontainer, 'exec', '--workspace-folder', str(workspace), 'bash', '-c', command, cwd=workspace)
+
+    try:
+        prepare('pfc')
+        owners = {p.stat().st_uid for p in (pfc, pfc / 'backend/artisan', pfc / 'backend/storage/logs', pfc / 'frontend/node_modules')}
+        ignored = run('git', '-C', str(pfc), 'status', '--short', '--untracked-files=all')
+        check('PFC: the project belongs to the user and Git leaves out what each computer generates',
+              owners == {os.getuid()} and not any(p in ignored for p in ('vendor/', 'node_modules/', '.devcontainer/', '.env\n'))
+              and all(p in ignored for p in ('backend/artisan', 'backend/.env.example', 'frontend/package-lock.json', '.vscode/launch.json')),
+              (owners, ignored))
+
+        env.up()
+        state = env.web('pfc')
+        check('PFC: the Dev Container opens the project without published ports',
+              state['devcontainer'] and state['running'] and not state['ports'] and state['mounts'].get('/home/ad/html') == str(html), state)
+        # The two tasks of F5, in a terminal as VS Code runs them: on 24-12-2026 the first npm start of
+        # each home stopped there to ask about autocompletion. Then, what the browser asks for:
+        # everything to the Angular server.
+        out = inside("""cd backend; pwd; whoami; export SHELL=/bin/bash
+            # Its input stays open: ng serve ends when it closes.
+            terminal() { (cd "$1"; { tail -f /dev/null | script -qfc "$2" "$3"; } > /dev/null 2>&1 < /dev/null &) }
+            terminal . 'php artisan serve' /tmp/api.log; terminal ../frontend 'npm start' /tmp/client.log
+            echo photo > storage/app/public/photo.txt
+            for i in {1..90}; do curl -fsS -o /dev/null http://localhost:4200/ 2>/dev/null && break; sleep 1; done
+            for i in {1..30}; do curl -s -o /dev/null http://127.0.0.1:8000/up && break; sleep 1; done
+            curl -s http://localhost:4200/ | grep -o '<app-root>'
+            curl -s -H 'Accept: application/json' -w ' %{http_code}\\n' http://localhost:4200/api/user
+            curl -s -w '%{http_code}\\n' http://localhost:4200/storage/photo.txt
+            php artisan migrate:status | grep personal_access_tokens
+            tail -n 5 /tmp/api.log /tmp/client.log""")
+        check('PFC: the client reaches the API, its uploaded files and MariaDB from one address',
+              out.startswith('/home/ad/html/pfc/backend\nad\n<app-root>') and '{"message":"Unauthenticated."} 401' in out
+              and 'photo\n200' in out and 'Ran' in out, out)
+        out = inside("cd backend && php artisan test 2>&1; cd ../frontend && npx ng test --watch=false 2>&1; npx ng build 2>&1")
+        check('PFC: the tests of both sides and the build of the client pass',
+              '2 passed' in out and 'failed' not in out.lower() and 'bundle generation complete' in out, out)
+
+        php.up()
+        check('PFC: the PHP window opens at the same time', php.web()['running'] and env.web('pfc')['id'] == state['id'])
+        # What VS Code runs when the PFC window closes.
+        run('docker', 'compose', '-p', env.compose_name, '-f', 'compose.yaml', '-f', 'compose.override.yaml', 'stop', '-t', '0', 'pfc', cwd=project)
+        db = run('docker', 'inspect', '-f', '{{.State.Running}}', 'aula-pfc-db-c').strip()
+        check('PFC: closing its window keeps the PHP one and MariaDB',
+              not env.web('pfc')['running'] and php.web()['running'] and db == 'true')
+        env.up()
+        check('PFC: opening it again reuses its container', env.web('pfc')['id'] == state['id'] and env.web('pfc')['running'])
+        listed = env.daw('status')
+        check('PFC: daw-status shows its container', 'aula-pfc-pfc-c' in listed, listed)
+
+        # To another computer, with Git: another folder of the web root, with another database.
+        run('git', '-C', str(pfc), 'add', '-A')
+        run('git', '-C', str(pfc), '-c', 'user.name=t', '-c', 'user.email=t@example.org', 'commit', '-qm', 'x')
+        run('git', 'clone', '-q', str(pfc), str(html / 'outro-equipo'))
+        prepare('outro-equipo')
+        clone = Env(project, html / 'outro-equipo', 'aula-pfc')
+        clone.up()
+        out = inside('cd backend && php artisan migrate:status && php artisan test && ls ../frontend/node_modules/.bin/ng', html / 'outro-equipo')
+        check('PFC: a clone gets its dependencies, configuration and database',
+              'personal_access_tokens' in out and 'Pending' not in out and '2 passed' in out and '.bin/ng' in out, out)
+        env.images |= clone.images | php.images
+        clone.web('pfc')
+
+        out = env.daw('stop')
+        check('PFC: daw-stop stops it and warns that VS Code loses it',
+              'pfc-c está aberto en Dev Containers' in out and not env.web('pfc')['running'], out)
+    finally:
+        env.images |= php.images
+        env.down()
+
+
 with tempfile.TemporaryDirectory(prefix='daw-devcontainer-') as tmp, concurrent.futures.ThreadPoolExecutor() as pool:
-    scenarios = [pool.submit(f, tmp) for f in (classroom, repository, angular_classroom, angular_repository)]
+    scenarios = [pool.submit(f, tmp) for f in (classroom, repository, angular_classroom, angular_repository, final_project)]
     concurrent.futures.wait(scenarios)
     for scenario in scenarios:
         scenario.result()

@@ -31,8 +31,9 @@ Aula            windows/classroom/ (paquete, WinRM) ─► a mesma contorna en ~
 | Servizos, portos, montaxes e versións de MariaDB e phpMyAdmin | `compose.yaml` |
 | Valores que pode cambiar cada persoa | `.env.example` |
 | Versións de PHP, Node.js, Hurl e extensións | `Dockerfile` |
-| Versións de Node.js e Angular CLI do frontend | `docker/angular/Dockerfile` |
+| Versións de Node.js e Angular CLI do frontend | `docker/angular/Dockerfile`. A de Angular CLI, tamén no `Dockerfile` de PHP, para o PFC |
 | Dev Containers de PHP e de Angular | `.devcontainer/` e `angular/.devcontainer/`; na aula, `html/` e `angular/` de `windows/classroom/overlay/` |
+| Proxecto de fin de ciclo (`daw-code-pfc`) | `scripts/pfc/`: quen o crea, a súa base de datos e os modelos de VS Code e do Dev Container |
 | Lista de ordes de Linux, macOS e o modelo da aula | `LINUX_COMMANDS` e `MODEL_COMMANDS`, en `scripts/daw.sh` |
 | Lista de ordes de Windows | `$commands`, en `windows/install-daw-commands.ps1` |
 | Rutas, nomes e rede da aula | primeiras funcións e `Get-DawComputer`, en `daw-classroom.psm1` |
@@ -85,7 +86,7 @@ imaxe anterior.
 
 | Para | Ficheiros |
 |---|---|
-| Alumnado, tamén en PDF | `docs/guia-daw-dev.md`, `docs/guia-laravel-alumnado.md` e `docs/guia-angular-alumnado.md` |
+| Alumnado, tamén en PDF | `docs/guia-daw-dev.md`, `docs/guia-laravel-alumnado.md`, `docs/guia-angular-alumnado.md` e `docs/guia-pfc-alumnado.md` |
 | Windows na casa | `docs/wsl2-administracion.md`, `docs/wsl2-alumnado.md`, `docs/windows11-contedores.md` e `docs/vscode-perfis.md` |
 | Aula | `docs/aula-windows11.md` (instalación), `docs/actualizacion-aula.md` (cambios) e `windows/classroom/README.md` (scripts) |
 | Rexistros dunha data, que non se actualizan | `docs/aula-correccions-*.md`, `docs/aula-despregamento-*.md` e `docs/aula-validacion.md` |

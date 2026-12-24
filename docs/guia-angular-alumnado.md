@@ -50,10 +50,8 @@ ng new primeira-app --defaults --skip-git --package-manager=npm
 code -r primeira-app
 ```
 
-`ng new` descarga as dependencias de Internet. A primeira vez, Angular CLI
-pregunta se queres activar o autocompletado: preme `Intro` para aceptar.
-`code -r` abre o cartafol da aplicación na mesma xanela; tamén podes usar
-**File → Open Folder...**
+`ng new` descarga as dependencias de Internet. `code -r` abre o cartafol da
+aplicación na mesma xanela; tamén podes usar **File → Open Folder...**
 
 ## Executala e depurala
 
@@ -77,6 +75,19 @@ Chrome, cambia `"type": "chrome"` por `"type": "msedge"` en
 `.vscode/launch.json` para usar Microsoft Edge.
 
 :::
+
+## Probas nun navegador (Playwright)
+
+O contedor xa trae as bibliotecas que precisa Chromium. No cartafol da
+aplicación, instala Playwright e o navegador:
+
+```bash
+npm install --save-dev @playwright/test
+npx playwright install chromium
+```
+
+Escribe as probas en `e2e/` e, coa aplicación en marcha noutro terminal,
+execútaas con `npx playwright test e2e`.
 
 ## Ao rematar
 

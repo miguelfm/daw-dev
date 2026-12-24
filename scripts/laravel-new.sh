@@ -36,6 +36,7 @@ Opcións:
   --api              Instala API REST (install:api + CORS para Angular :4200)
   --version <ver>    Restrición de versión de laravel/laravel (ex.: ^13.0 ou ^14.0)
   --no-scaffold      Non engadir compoñentes Blade iniciais (<x-layout>, <x-alerta>)
+  --no-migrate       Non executar as migracións
   -h, --help         Mostra esta axuda
 
 Exemplos:
@@ -669,8 +670,38 @@ patch_cors_config() {
     replace_content "$tmp" "$cors_file"
 }
 
+# Sen o trait HasApiTokens, $user->createToken() dá erro 500: install:api só pide engadilo.
+patch_user_model() {
+    local model=$1 tmp
+    [[ -f $model ]] || return 0
+    if grep -q 'HasApiTokens' "$model"; then
+        return 0
+    fi
+    tmp=$(mktemp "${model}.XXXXXX")
+    awk '
+        !imported && /^use Illuminate\\Notifications\\Notifiable;/ {
+            print
+            print "use Laravel\\Sanctum\\HasApiTokens;"
+            imported = 1
+            next
+        }
+        imported && !used && /^[[:space:]]+use [A-Za-z, ]*Notifiable;/ {
+            sub(/use /, "use HasApiTokens, ")
+            used = 1
+        }
+        { print }
+    ' "$model" > "$tmp"
+    # As dúas liñas ou ningunha: só co import ou só co trait, a clase non funcionaría.
+    if [[ $(grep -c 'HasApiTokens' "$tmp") -eq 2 ]]; then
+        replace_content "$tmp" "$model"
+    else
+        rm -f -- "$tmp"
+    fi
+}
+
 # As migracións e npm pódense repetir no proxecto xa creado: se fallan, avisa e segue.
 run_migrations() {
+    [[ $MIGRATE -eq 1 ]] || return 0
     (cd "$1" && php artisan migrate --force --no-interaction) \
         || warn "Fallaron as migracións. Corrixe o erro e executa: cd $1 && php artisan migrate"
 }
@@ -687,6 +718,14 @@ configure_mariadb() {
     set_env_var "$target/.env" DB_DATABASE "$db_name"
     set_env_var "$target/.env" DB_USERNAME "$(dotenv_value "$db_user")"
     set_env_var "$target/.env" DB_PASSWORD "$(dotenv_value "$db_pass")"
+    # O .env non vai a Git: a mostra leva o mesmo, sen o contrasinal.
+    set_env_var "$target/.env.example" DB_CONNECTION mariadb
+    set_env_var "$target/.env.example" DB_HOST "$(dotenv_value "$db_host")"
+    set_env_var "$target/.env.example" DB_PORT 3306
+    set_env_var "$target/.env.example" DB_DATABASE "$db_name"
+    set_env_var "$target/.env.example" DB_USERNAME "$(dotenv_value "$db_user")"
+    set_env_var "$target/.env.example" DB_PASSWORD ""
+    [[ $MIGRATE -eq 1 ]] || return 0
 
     if command -v mariadb >/dev/null 2>&1 \
         && MYSQL_PWD="$db_pass" mariadb --protocol=TCP -h "$db_host" -u "$db_user" "$db_name" -e 'SELECT 1' >/dev/null 2>&1; then
@@ -704,6 +743,7 @@ DB_TARGET_NAME="${DB_NAME:-dwcs}"
 LARAVEL_VERSION="${DAW_LARAVEL_VERSION:-}"
 ENABLE_API=0
 SCAFFOLD=1
+MIGRATE=1
 TARGET=""
 
 while [[ $# -gt 0 ]]; do
@@ -734,6 +774,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --no-scaffold)
             SCAFFOLD=0
+            shift
+            ;;
+        --no-migrate)
+            MIGRATE=0
             shift
             ;;
         -h|--help)
@@ -842,6 +886,9 @@ if [[ $ENABLE_API -eq 1 ]]; then
         "Pon en allowed_origins as orixes de Angular: $DEFAULT_CORS_ORIGINS."
     set_env_var "$TARGET/.env" CORS_ALLOWED_ORIGINS "$DEFAULT_CORS_ORIGINS"
     set_env_var "$TARGET/.env.example" CORS_ALLOWED_ORIGINS "$DEFAULT_CORS_ORIGINS"
+    patch_user_model "$TARGET/app/Models/User.php"
+    check_patched "$TARGET/app/Models/User.php" HasApiTokens \
+        'Engade o trait Laravel\Sanctum\HasApiTokens á clase User para crear tokens de acceso.'
 fi
 
 if [[ $DB_ENGINE == mariadb ]]; then
@@ -853,7 +900,7 @@ trap - EXIT
 
 printf '\nProxecto listo en %s\n' "$TARGET"
 printf '  cd %s\n' "$TARGET"
-printf '  php artisan serve --host=0.0.0.0   # http://localhost:8000/\n'
+printf '  php artisan serve                  # http://localhost:8000/\n'
 if [[ $CSS_PROFILE == tailwind ]]; then
     printf '  npm run dev -- --host 0.0.0.0      # Vite en http://localhost:5173/\n'
 fi

@@ -756,12 +756,13 @@ args = sys.argv[1:]
 state = json.loads(os.environ['DAW_STATE'])
 service = os.environ['DAW_SERVICE']
 if args[0] == 'compose' and 'ps' in args:
-    print('abc' if args[-1] == service and state else '')
+    print('oneoff abc' if args[-1] == service and state else '')
 elif args[0] == 'compose':
     print(json.dumps({'services': {service: {'image': 'daw-base'}}}))
 elif args[0] == 'inspect':
     labels = {'devcontainer.local_folder': '/x'} if state['dev'] else {}
-    print(json.dumps([{'Id': 'abcdef0123456789', 'Created': '2026-12-24T08:00:00.000000000Z', 'Image': 'sha256:used', 'Mounts': [],
+    oneoff = {'Id': 'ffffff0123456789', 'Config': {'Labels': {'com.docker.compose.oneoff': 'True'}}}
+    print(json.dumps([oneoff, {'Id': 'abcdef0123456789', 'Created': '2026-12-24T08:00:00.000000000Z', 'Image': 'sha256:used', 'Mounts': [],
                        'State': {'Running': state['running'], 'StartedAt': '2026-12-24T08:00:01.000000000Z'}, 'Config': {'Labels': labels}}]))
 else:
     layers = {'daw-base': state['base'], 'sha256:used': state['used']}[args[-1]]
@@ -778,7 +779,7 @@ else:
         ('an image that was removed', dict(current, used=None), 'abcdef012345 devcontainer stopped a súa imaxe xa non está no equipo'),
         ('a base image not downloaded yet', dict(current, base=None), 'abcdef012345 devcontainer stopped -'),
     )
-    for service in ('backend', 'frontend'):
+    for service in ('backend', 'frontend', 'pfc'):
         for name, state, expected in cases:
             env = dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}', DAW_STATE=json.dumps(state), DAW_SERVICE=service)
             r = run('python3', str(repo / 'scripts/daw_helpers.py'), 'container-state', service, str(project), env=env)
@@ -832,8 +833,12 @@ def test_compose_and_dockerfile(base):
           and 'sqlite3' in dockerfile
           and re.search(r'^ARG HURL_VERSION=\d+\.\d+\.\d+$', dockerfile, re.M)
           and 'sha256sum -c -' in dockerfile)
-    check('docker/angular/Dockerfile pins an exact Angular CLI version',
-          re.search(r'^ARG ANGULAR_CLI_VERSION=\d+\.\d+\.\d+$', dockerfiles['docker/angular/Dockerfile'], re.M))
+    # daw-code-pfc runs both sides in the PHP image; daw.sh knows by this variable that it has the CLI.
+    cli = {rel: re.findall(r'^ARG ANGULAR_CLI_VERSION=(\d+\.\d+\.\d+)$', text, re.M) for rel, text in dockerfiles.items()}
+    check('both Dockerfiles pin the same Angular CLI version',
+          len(cli['Dockerfile']) == 1 and cli['Dockerfile'] == cli['docker/angular/Dockerfile']
+          and all(re.search(r'^ENV NG_CLI_ANALYTICS=false NG_FORCE_AUTOCOMPLETE=false$', text, re.M)
+                  and 'ng completion script >> /etc/bash.bashrc' in text for text in dockerfiles.values()), cli)
     check('the sample database script works with any DB_NAME',
           not re.search(r'^\s*(USE|CREATE DATABASE)\b',
                         (repo / 'docker/mariadb/init/01-exemplo.sql').read_text(encoding='utf-8'), re.M | re.I))
@@ -876,6 +881,25 @@ def test_compose_and_dockerfile(base):
               and 'DB_USER=ad' in (repo / '.env.example').read_text(encoding='utf-8')
               and 'CREATE USER IF NOT EXISTS' in (repo / 'docker/mariadb/healthcheck.sh').read_text(encoding='utf-8'),
               (svcs['backend']['environment'], svcs['db']['environment']))
+        check('artisan serve and composer run dev listen where Docker publishes the port',
+              svcs['backend']['environment'].get('SERVER_HOST') == '0.0.0.0', svcs['backend']['environment'])
+
+        def pfc_config(directory, *files):
+            args = [a for f in files for a in ('-f', str(f))]
+            services = json.loads(run('docker', 'compose', '--project-directory', str(directory), *args, '--profile', 'pfc',
+                                      'config', '--format', 'json', env=clean_env()).stdout)['services']
+            return services['pfc'], {name: {v['target']: v['source'] for v in services[name]['volumes']} for name in ('pfc', 'backend')}
+
+        layouts = {'repository': (proj, proj / 'compose.yaml'),
+                   'classroom': (base / 'aula/.daw', proj / 'compose.yaml', proj / 'windows/classroom/overlay/compose.override.yaml')}
+        for layout, files in layouts.items():
+            pfc, mounts = pfc_config(*files)
+            check(f'{layout}: the PFC container has the web root and the PHP image, and publishes no port',
+                  mounts['pfc']['/home/ad/html'] == mounts['backend']['/var/www/html'] and not pfc.get('ports')
+                  and pfc['image'] == svcs['backend']['image'] and mounts['pfc'].get('/home/ad') == 'pfc_home', (pfc, mounts))
+        check('classroom: the PFC container shares the PHP extensions installed from the package',
+              mounts['pfc'].get('/home/ad/.vscode-server/extensions') == mounts['backend'].get('/home/ad/.vscode-server/extensions')
+              and mounts['pfc'].get('/home/ad/.vscode-server/extensions'), mounts)
         backend_targets = {p.get('target') for p in svcs['backend'].get('ports', [])}
         check('compose.yaml exposes Laravel (8000) and Vite (5173) dev ports on backend',
               {80, 8000, 5173}.issubset(backend_targets), backend_targets)
@@ -942,6 +966,13 @@ if os.environ.get('DAW_STUB_COMPOSER_FAIL'):
 (target / 'routes').mkdir(exist_ok=True)
 (target / 'resources/views').mkdir(parents=True, exist_ok=True)
 (target / 'app/Providers').mkdir(parents=True, exist_ok=True)
+(target / 'app/Models').mkdir(parents=True, exist_ok=True)
+(target / 'app/Models/User.php').write_text(os.environ.get('DAW_STUB_USER') or
+    "<?php\n\nnamespace App\\Models;\n\n"
+    "use Illuminate\\Foundation\\Auth\\User as Authenticatable;\nuse Illuminate\\Notifications\\Notifiable;\n\n"
+    "class User extends Authenticatable\n{\n    /** @use HasFactory<UserFactory> */\n    use HasFactory, Notifiable;\n}\n",
+    encoding='utf-8',
+)
 
 env_text = (
     'APP_NAME=Laravel\n'
@@ -1161,6 +1192,22 @@ with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
               and any(c[:3] == ['php', 'artisan', 'migrate'] for c in api_calls),
               (api_env, cors, api_calls))
 
+        user = (api_app / 'app/Models/User.php').read_text(encoding='utf-8')
+        plain = (tenda / 'app/Models/User.php').read_text(encoding='utf-8')
+        check('laravel-new.sh --api lets User create access tokens, and only --api changes it',
+              'use Illuminate\\Notifications\\Notifiable;\nuse Laravel\\Sanctum\\HasApiTokens;\n' in user
+              and '    use HasApiTokens, HasFactory, Notifiable;\n' in user and 'HasApiTokens' not in plain, (user, plain))
+        api_example = (api_app / '.env.example').read_text(encoding='utf-8')
+        check('laravel-new.sh writes the MariaDB settings in .env.example too, without the password',
+              'DB_DATABASE=tenda_db\n' in api_example and 'DB_CONNECTION=mariadb\n' in api_example
+              and re.search(r'^DB_PASSWORD=$', api_example, re.M) and re.search(r'^DB_PASSWORD=.', api_env, re.M), api_example)
+        log_file.unlink(missing_ok=True)
+        run('bash', str(script), 'U7/later', '--db', 'mariadb', '--api', '--no-migrate', cwd=work, env=make_env())
+        run('bash', str(script), 'U7/later-sqlite', '--api', '--no-migrate', cwd=work, env=make_env())
+        check('laravel-new.sh --no-migrate leaves the database alone',
+              not any('migrate' in c or c[0] == 'mariadb' for c in read_calls())
+              and 'DB_CONNECTION=mariadb' in (work / 'U7/later/.env').read_text(encoding='utf-8'), read_calls())
+
         # 9. In the classroom Apache runs PHP as www-data: no file may keep the 600 of mktemp
         unreadable = {str(p.relative_to(work)) for app in (tenda, bs_app, tw_app, api_app) for p in app.rglob('*')
                       if p.is_file() and not p.stat().st_mode & stat.S_IROTH}
@@ -1187,6 +1234,11 @@ with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
                   env=make_env(DAW_STUB_VITE='export default defineConfig(() => ({\n    plugins: [],\n}));\n'))
         check('laravel-new.sh warns when it cannot patch vite.config.js',
               'vite.config.js' in odd.stderr and "host: '0.0.0.0'" in odd.stderr, odd.stderr)
+        model = "<?php\nuse Illuminate\\Notifications\\Notifiable;\nclass User\n{\n    use Notifiable, HasFactory;\n}\n"
+        odd_user = run('bash', str(script), 'U7/odd-user', '--api', cwd=work, env=make_env(DAW_STUB_USER=model))
+        check('laravel-new.sh warns when it cannot add HasApiTokens and leaves the model as it was',
+              'Laravel\\Sanctum\\HasApiTokens' in odd_user.stderr
+              and (work / 'U7/odd-user/app/Models/User.php').read_text(encoding='utf-8') == model, odd_user.stderr)
 
         # 13. .env values are literal: backslashes, spaces, #, $ and quotes
         password = 'a\\tb #1$x"'
@@ -1197,6 +1249,240 @@ with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
     finally:
         server.shutdown()
         server.server_close()
+
+
+# One stub for every tool that daw-code-pfc runs in the container. The project creator itself is the real one.
+PFC_TOOLS = r"""import json, os, pathlib, sys
+name, args = pathlib.Path(sys.argv[0]).name, sys.argv[1:]
+with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
+    f.write(json.dumps([name, *args]) + '\n')
+if os.environ.get('DAW_STUB_FAIL') == name and args[:2] != ['config', 'get']:
+    sys.exit(f'{name}: stub failure')
+
+def write(path, text=''):
+    path = pathlib.Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+
+if name == 'ng' and args[0] == 'new':
+    for file in ('package.json', 'package-lock.json', 'angular.json', 'node_modules/.package-lock.json', '.vscode/tasks.json'):
+        write(f'{args[1]}/{file}', '{}')
+elif name == 'daw-laravel-new':
+    env = 'APP_NAME=Laravel\nAPP_KEY=\nAPP_URL=http://localhost\nDB_CONNECTION=mariadb\nDB_HOST=db\n# DB_PORT=3306\nDB_DATABASE=x\nDB_USERNAME=ad\n'
+    for file, text in {'artisan': '', 'composer.json': '{}', 'vendor/autoload.php': '', 'public/css/app.css': '', 'public/js/app.js': '',
+                       '.env': env + 'DB_PASSWORD=secret\n', '.env.example': env + 'DB_PASSWORD=\n'}.items():
+        write(f'{args[0]}/{file}', text)
+    pathlib.Path(args[0], 'storage/app/public').mkdir(parents=True)
+elif name == 'composer':
+    write('vendor/autoload.php')
+elif name == 'npm':
+    if args[0] == 'ci':
+        write('node_modules/.package-lock.json')
+    elif args[:2] == ['config', 'get']:
+        print('https://registry.example.test/')
+elif name == 'mariadb':
+    print(os.environ.get('DAW_STUB_TABLES', '0'))
+"""
+
+PFC_DOCKER = r"""import json, os, pathlib, subprocess, sys
+args = sys.argv[1:]
+web, state = os.environ['DAW_STUB_WEB'], pathlib.Path(os.environ['DAW_STUB_LOG']).with_suffix('.image')
+with open(os.environ['DAW_STUB_LOG'], 'a', encoding='utf-8') as f:
+    f.write(json.dumps(['docker', *args]) + '\n')
+if args[0] == 'image' and 'Labels' in ' '.join(args):
+    print(os.environ.get('DAW_STUB_TITLE', 'daw-php'))
+elif args[0] == 'image' and args[1] == 'inspect':
+    current = not os.environ.get('DAW_STUB_OLD_IMAGE') or state.exists()
+    print('PATH=/bin\n' + ('NG_CLI_ANALYTICS=false\n' if current else ''))
+elif args[0] == 'image' and args[1] == 'rm':
+    sys.exit(1)
+elif args[0] == 'compose' and 'config' in args:
+    if '--images' in args:
+        print('daw-php:test')
+    else:
+        print(json.dumps({'name': 'x', 'services': {'pfc': {'volumes': [
+            {'type': 'volume', 'source': 'pfc_home', 'target': '/home/ad'}, {'type': 'bind', 'source': web, 'target': '/home/ad/html'}]}}}))
+elif args[0] == 'compose' and 'pull' in args:
+    state.touch()
+elif args[0] == 'compose' and 'exec' in args:
+    # The script arrives whole on the standard input.
+    sys.exit(0 if 'CREATE DATABASE IF NOT EXISTS' in sys.stdin.read() else 'no script')
+elif args[0] == 'compose' and 'run' in args:
+    inside = args[args.index('bash') + 1:]
+    volumes = dict(reversed(args[i + 1].removesuffix(':ro').rsplit(':', 1)) for i, a in enumerate(args) if a == '-v')
+    script = inside[0].replace('/opt/daw-pfc', volumes['/opt/daw-pfc'])
+    env = dict(os.environ, DAW_PFC_ROOT=volumes['/pfc'], HOME=os.environ['DAW_STUB_HOME'], DB_HOST='db', DB_USER='ad', DB_PASSWORD='a$b"c')
+    sys.exit(subprocess.run(['bash', script, *inside[1:]], env=env).returncode)
+"""
+
+
+def jsonc(path):
+    """The JSON of VS Code, with whole-line comments."""
+    lines = path.read_text(encoding='utf-8').splitlines()
+    return json.loads('\n'.join(line for line in lines if not line.lstrip().startswith('//')))
+
+
+def test_pfc(base):
+    """daw-code-pfc creates the final project once, completes a clone and opens it in its Dev Container."""
+    web, bin_dir, log = base / 'web', base / 'bin', base / 'stub.log'
+    web.mkdir()
+    proj = base / 'home/daw dev'
+    copy_repo(proj)
+    for tool in ('ng', 'daw-laravel-new', 'composer', 'npm', 'php', 'mariadb', 'curl'):
+        write_stub(bin_dir / tool, PFC_TOOLS)
+    write_stub(bin_dir / 'docker', PFC_DOCKER)
+    env = dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}', DAW_STUB_LOG=str(log), DAW_STUB_WEB=str(web),
+               DAW_STUB_HOME=str(base / 'container home'), HOME=str(base / 'user home'))
+    daw = str(proj / 'scripts/daw.sh')
+
+    def prepare(*args, **extra):
+        log.unlink(missing_ok=True)
+        r = run('bash', daw, 'prepare-pfc', *args, env=dict(env, **extra), check_rc=False)
+        calls = [json.loads(line) for line in log.read_text(encoding='utf-8').splitlines()] if log.exists() else []
+        return r, calls
+
+    def ran(calls, *words):
+        return [c for c in calls if all(w in c for w in words)]
+
+    # 1. A new project, named pfc unless told otherwise
+    r, calls = prepare()
+    pfc = web / 'pfc'
+    check('daw-code-pfc prints only the project path; the messages go to stderr',
+          r.returncode == 0 and r.stdout == f'{pfc}\n' and 'Proxecto pfc listo' in r.stderr, (r.stdout, r.stderr))
+    check('daw-code-pfc creates one repository with Laravel, Angular and the VS Code tasks, and nothing else in the web root',
+          sorted(p.name for p in pfc.iterdir()) == ['.devcontainer', '.git', '.vscode', 'README.md', 'backend', 'frontend']
+          and [p.name for p in web.iterdir()] == ['pfc'] and not (pfc / 'frontend/.vscode').exists()
+          and '# pfc' in (pfc / 'README.md').read_text(encoding='utf-8') and '__' not in (pfc / 'README.md').read_text(encoding='utf-8'),
+          list(pfc.iterdir()))
+    dotenvs = {name: (pfc / 'backend' / name).read_text(encoding='utf-8') for name in ('.env', '.env.example')}
+    check('daw-code-pfc names the application and publishes files through the client',
+          all('APP_NAME="pfc"\n' in text and 'APP_URL=http://localhost:4200\n' in text for text in dotenvs.values())
+          and os.readlink(pfc / 'backend/public/storage') == '../storage/app/public'
+          and not (pfc / 'backend/public/css').exists(), dotenvs)
+    laravel = ran(calls, 'daw-laravel-new')[0]
+    check('daw-code-pfc uses an API with its own MariaDB database, created as root before the migrations',
+          '--api' in laravel and laravel[laravel.index('--db-name') + 1] == 'pfc' and ran(calls, 'exec', 'db', 'pfc')
+          and calls.index(ran(calls, 'exec', 'db')[0]) < calls.index(ran(calls, 'php', 'migrate')[0]), calls)
+    container = ran(calls, 'run', 'backend')[0]
+    check('daw-code-pfc runs as the user of the computer in a container of its own, without starting the backend',
+          container[container.index('-u') + 1] == f'{os.getuid()}:{os.getgid()}' and '--rm' in container and '--no-deps' in container, container)
+
+    # 2. The Dev Container definition, with the paths of this computer
+    definition = pfc / '.devcontainer/devcontainer.json'
+    config = jsonc(definition)
+    files = [(definition.parent / f).resolve() for f in config['dockerComposeFile']]
+    command = config['initializeCommand'].replace('${localWorkspaceFolder}', str(pfc))
+    script = re.search(r'bash "([^"]+)" prepare-devcontainer pfc \|\| exit 0$', command)
+    check('the PFC Dev Container is named DAW PFC, finds this environment and stays out of Git',
+          config['name'] == 'DAW PFC' and config['service'] == 'pfc' and config['runServices'] == ['pfc']
+          and config['workspaceFolder'] == '/home/ad/html/pfc' and files == [(proj / 'compose.yaml').resolve()]
+          and script and pathlib.Path(script.group(1)).resolve() == (proj / 'scripts/daw.sh').resolve()
+          and (definition.parent / '.gitignore').read_text(encoding='utf-8') == '*\n', config)
+    tasks, launch = jsonc(pfc / '.vscode/tasks.json'), jsonc(pfc / '.vscode/launch.json')
+    labels = {t['label'] for t in tasks['tasks']}
+    compound = launch['compounds'][0]
+    check('F5 starts the API and the client: every task and configuration it names exists',
+          compound['preLaunchTask'] in labels and set(tasks['tasks'][0]['dependsOn']) <= labels
+          and set(compound['configurations']) == {c['name'] for c in launch['configurations']}, (tasks, launch))
+
+    # 3. Later on it only opens the project: the definition keeps its date, which Dev Containers compares
+    before = definition.stat().st_mtime_ns
+    r, calls = prepare('pfc')
+    check('daw-code-pfc leaves a complete project alone',
+          r.stdout == f'{pfc}\n' and not ran(calls, 'run') and definition.stat().st_mtime_ns == before, (r.stderr, calls))
+    (proj / 'compose.override.yaml').write_text('services: {}\n')
+    prepare()
+    check('daw-code-pfc rewrites its definition when the environment has an override',
+          [pathlib.Path(f).name for f in jsonc(definition)['dockerComposeFile']] == ['compose.yaml', 'compose.override.yaml'])
+    definition.write_text('{"name": "my own"}')
+    prepare()
+    check('daw-code-pfc never replaces a definition that is not its own', definition.read_text() == '{"name": "my own"}')
+
+    # 4. A repository just created on GitHub and cloned: the project goes inside
+    empty = web / 'tenda'
+    empty.mkdir()
+    run('git', 'init', '-q', str(empty))
+    (empty / 'README.md').write_text('mine')
+    (empty / 'LICENSE').write_text('MIT')
+    r, calls = prepare('tenda')
+    check('daw-code-pfc creates the project inside an empty GitHub repository and keeps its README',
+          (empty / 'backend/artisan').is_file() and (empty / 'README.md').read_text() == 'mine'
+          and ran(calls, 'exec', 'db', 'pfc_tenda'), (r.stderr, calls))
+
+    # 5. A clone on another computer: only what Git does not keep
+    clone = web / 'Meu-PFC'
+    shutil.copytree(empty, clone, symlinks=True)
+    shutil.rmtree(clone / 'backend/vendor')
+    shutil.rmtree(clone / 'frontend/node_modules')
+    (clone / 'backend/.env').unlink()
+    (clone / 'backend/public/storage').unlink()
+    r, calls = prepare('Meu-PFC')
+    dotenv = (clone / 'backend/.env').read_text(encoding='utf-8')
+    check('daw-code-pfc completes a clone: dependencies, .env, database and storage link',
+          r.returncode == 0 and ran(calls, 'composer', 'install') and ran(calls, 'npm', 'ci') and ran(calls, 'key:generate')
+          and ran(calls, 'exec', 'db', 'pfc_meu_pfc') and 'DB_DATABASE=pfc_meu_pfc\n' in dotenv and 'DB_PORT=3306\n' in dotenv
+          and r'DB_PASSWORD="a\$b\"c"' in dotenv and (clone / 'backend/public/storage').is_symlink()
+          and not ran(calls, 'daw-laravel-new'), (r.stderr, dotenv, calls))
+    # An installation that was interrupted: vendor/ and node_modules/ exist, without their last file.
+    (clone / 'backend/vendor/autoload.php').unlink()
+    (clone / 'frontend/node_modules/.package-lock.json').unlink()
+    r, calls = prepare('Meu-PFC')
+    check('daw-code-pfc repeats an interrupted installation and keeps the .env',
+          ran(calls, 'composer', 'install') and ran(calls, 'npm', 'ci')
+          and (clone / 'backend/.env').read_text(encoding='utf-8') == dotenv, calls)
+
+    # 6. A folder with something else is only opened
+    other = web / 'exercicio'
+    other.mkdir()
+    (other / 'index.html').write_text('x')
+    r, calls = prepare('exercicio')
+    check('daw-code-pfc creates nothing in a folder with other content',
+          r.returncode == 0 and sorted(p.name for p in other.iterdir()) == ['.devcontainer', 'index.html'], r.stderr)
+
+    # 7. Failures leave nothing behind, and the command can be repeated
+    for what, extra, expected in (('Angular fails', {'DAW_STUB_FAIL': 'ng'}, 'ng: stub failure'),
+                                  ('Laravel fails', {'DAW_STUB_FAIL': 'daw-laravel-new'}, 'daw-laravel-new: stub failure'),
+                                  ('there is no network', {'DAW_STUB_FAIL': 'curl'}, 'non hai conexión')):
+        r, calls = prepare('fallo', **extra)
+        check(f'daw-code-pfc leaves nothing behind when {what}',
+              r.returncode == 1 and r.stdout == '' and expected in r.stderr and 'repite a orde' in r.stderr
+              and not (web / 'fallo').exists() and not list(web.glob('.daw-pfc-*')), (r.returncode, r.stdout, r.stderr))
+    r, calls = prepare('fallo', DAW_STUB_TABLES='7')
+    check('daw-code-pfc does not migrate over the tables of an earlier project',
+          r.returncode == 0 and not ran(calls, 'migrate') and 'migrate:fresh' in r.stderr, (r.stderr, calls))
+    for name in ('ñu', 'a b', '../fora', '-x', '.git', 'U9/pfc', 'a' * 49):
+        r, calls = prepare(name)
+        check(f'daw-code-pfc refuses the name {name[:12]!r} before doing anything',
+              r.returncode == 2 and not calls and 'non válido' in r.stderr, (r.returncode, r.stderr, calls))
+
+    # 8. An image from before Angular CLI
+    r, calls = prepare('antiga', DAW_STUB_OLD_IMAGE='1')
+    check('daw-code-pfc downloads the current PHP image when the one of the computer has no Angular CLI',
+          r.returncode == 0 and calls.index(ran(calls, 'pull', 'backend')[0]) < calls.index(ran(calls, 'run')[0]), (r.stderr, calls))
+    log.with_suffix('.image').unlink()
+    r, calls = prepare('propia', DAW_STUB_OLD_IMAGE='1', DAW_STUB_TITLE='')
+    check('daw-code-pfc asks to rebuild an image built on the computer instead of replacing it',
+          r.returncode == 1 and 'docker compose build backend' in r.stderr and not ran(calls, 'pull') and not ran(calls, 'run'),
+          (r.stderr, calls))
+
+    # 9. The command itself
+    code_log = base / 'code.log'
+    write_stub(bin_dir / 'code', f"import sys\nopen({str(code_log)!r}, 'w').write('\\n'.join(sys.argv[1:]))\n")
+    log.unlink()
+    r = run('bash', daw, 'code-pfc', 'nova', env=env, check_rc=False)
+    check('daw-code-pfc asks for the Dev Containers extension before creating anything',
+          r.returncode == 1 and 'para daw-code-pfc' in r.stderr and not (web / 'nova').exists() and not code_log.exists(), r.stderr)
+    (base / 'user home/.vscode/extensions/ms-vscode-remote.remote-containers-0.440.0').mkdir(parents=True)
+    link = base / 'daw-code-pfc'
+    link.symlink_to(daw)
+    run(str(link), 'nova', env=env)
+    args = code_log.read_text(encoding='utf-8').splitlines()
+    uri = run('python3', str(proj / 'scripts/daw_helpers.py'), 'devcontainer-uri', str(web / 'nova')).stdout.strip()
+    check('daw-code-pfc opens the Dev Container of the project, without an empty VS Code profile',
+          args == ['--new-window', '--folder-uri', uri] and uri.endswith('/home/ad/html/nova'), args)
+    run('bash', daw, 'code-pfc', '--local', env=env)
+    args = code_log.read_text(encoding='utf-8').splitlines()
+    check('daw-code-pfc --local opens the default project without the container', args == ['--new-window', str(pfc)], args)
 
 
 def test_prune_vscode_stale(base):

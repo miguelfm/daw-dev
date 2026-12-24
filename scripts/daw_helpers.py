@@ -100,7 +100,13 @@ def cmd_container_state(args):
     if not ids:
         print('- none - -')
         return
-    container = json.loads(_docker('inspect', '--type', 'container', ids[0]))[0]
+    containers = json.loads(_docker('inspect', '--type', 'container', *ids))
+    # docker compose run (daw-code-pfc creates the project with it) also makes containers of the service.
+    containers = [c for c in containers if (c['Config'].get('Labels') or {}).get('com.docker.compose.oneoff') != 'True']
+    if not containers:
+        print('- none - -')
+        return
+    container = containers[0]
     labels = container['Config'].get('Labels') or {}
     mode = 'devcontainer' if labels.get('devcontainer.local_folder') else 'compose'
     running = container['State']['Running']
@@ -192,6 +198,55 @@ def cmd_web_root(args):
     if not paths:
         sys.exit('Erro: a raíz web non está montada desde un cartafol do anfitrión.')
     print(*paths, sep='\n')
+
+
+def cmd_service_mount(args):
+    """Print the host directory that Compose mounts at a path of a service, without its container."""
+    if len(args) < 3:
+        sys.exit('Uso: daw_helpers.py service-mount <service> <target> <project_dir> [compose_args...]')
+    service, target, project = args[:3]
+    try:
+        config = json.loads(_docker('compose', '--project-directory', project, *args[3:], 'config', '--format', 'json', service))
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    for mount in config['services'][service].get('volumes', []):
+        if mount['type'] == 'bind' and mount['target'] == target:
+            print(mount['source'])
+            return
+    sys.exit(f'Erro: {service} non ten montado {target} desde un cartafol do anfitrión.')
+
+
+PFC_MARKER = '// Xerado por daw-code-pfc'
+
+
+def cmd_pfc_devcontainer(args):
+    """Write the Dev Container definition of a final project, with the paths of this computer.
+
+    It stays out of Git, and someone else's definition is never replaced. Dev Containers compares its
+    date with the container's: the file is only written when it changes.
+    """
+    if len(args) != 2:
+        sys.exit('Uso: daw_helpers.py pfc-devcontainer <project_dir> <workspace_dir>')
+    project, workspace = (Path(a).resolve() for a in args)
+    directory = workspace / '.devcontainer'
+    config = directory / 'devcontainer.json'
+    current = config.read_text(encoding='utf-8') if config.is_file() else ''
+    if current and PFC_MARKER not in current:
+        return
+
+    def quoted(path):
+        return json.dumps(path, ensure_ascii=False)[1:-1]
+
+    files = [project / name for name in ('compose.yaml', 'compose.override.yaml') if (project / name).is_file()]
+    text = (Path(__file__).resolve().parent / 'pfc' / 'devcontainer.json').read_text(encoding='utf-8')
+    text = text.replace('__COMPOSE_FILES__', json.dumps([os.path.relpath(f, directory) for f in files], ensure_ascii=False))
+    text = text.replace('__DAW__', quoted(os.path.relpath(project, workspace))).replace('__NAME__', quoted(workspace.name))
+    directory.mkdir(exist_ok=True)
+    ignore = directory / '.gitignore'
+    if not ignore.exists():
+        ignore.write_text('*\n', encoding='utf-8')
+    if text != current:
+        _write_atomic(config, text, 0o644)
 
 
 def cmd_fetch_doc_images(args):
@@ -698,6 +753,8 @@ COMMANDS = {
     'read-env': cmd_read_env,
     'container-state': cmd_container_state,
     'web-root': cmd_web_root,
+    'service-mount': cmd_service_mount,
+    'pfc-devcontainer': cmd_pfc_devcontainer,
     'fetch-doc-images': cmd_fetch_doc_images,
     'update-ssh-config': cmd_update_ssh_config,
     'prune-vscode-stale': cmd_prune_vscode_stale,

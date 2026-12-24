@@ -28,9 +28,9 @@ terminal do equipo (Linux, macOS ou Windows PowerShell/CMD) como dentro de
 contedor:
 
 ```bash
-daw-laravel-new U6/tenda            # desde o equipo ou o contedor
-cd U6/tenda                         # en daw-shell ou Dev Container
-php artisan serve --host=0.0.0.0    # http://localhost:8000/
+daw-laravel-new U6/tenda    # desde o equipo ou o contedor
+cd U6/tenda                 # en daw-shell ou Dev Container
+php artisan serve           # http://localhost:8000/
 ```
 
 `daw-laravel-new` descarga Laravel con Composer (require conexión a Internet na
@@ -38,9 +38,9 @@ creación do proxecto) e créao na raíz web (`U6/tenda`).
 
 ::: note
 
-`--host=0.0.0.0` é necesario para chegar a <http://localhost:8000/> desde o
-navegador do equipo. Desde o terminal do equipo, a ruta (`U6/tenda`) é sempre
-relativa á raíz web (`/var/www/html`).
+Desde o terminal do equipo, a ruta (`U6/tenda`) é sempre relativa á raíz web
+(`/var/www/html`). Non fai falta `--host=0.0.0.0`: o contedor xa ten configurado o
+enderezo de escoita de Laravel.
 
 :::
 
@@ -139,23 +139,27 @@ igual o proxecto e avisa: executa despois `php artisan migrate`.
 
 ## API REST e conexión con Angular (`--api`)
 
-Para as unidades de API REST e o proxecto final con Angular (DWCC):
+Para as unidades de API REST:
 
 ```bash
 daw-laravel-new U7/api-tenda --api
 ```
 
+Para o proxecto de fin de ciclo hai unha orde propia, `daw-code-pfc`, que abre
+Laravel e Angular nunha soa xanela: consulta a [guía do PFC](https://github.com/miguelfm/daw-dev/blob/main/docs/guia-pfc-alumnado.md).
+
 A opción `--api` executa `php artisan install:api` (crea `routes/api.php` e
 Sanctum), publica `config/cors.php` e permite por defecto as orixes de Angular
 en DAW Dev (`http://localhost:4200` e `http://127.0.0.1:4200`, configurables en
-`CORS_ALLOWED_ORIGINS` no `.env` do proxecto).
+`CORS_ALLOWED_ORIGINS` no `.env` do proxecto). O modelo `User` queda preparado para
+crear *tokens* de Sanctum con `createToken()`.
 
 Para probar os dous contedores á vez:
 
 1. No terminal do equipo, arranca o backend con `daw-start` (ou `daw-start-db`)
    e abre Angular con `daw-code-frontend`.
-2. No contedor `backend`, inicia a API con `php artisan serve --host=0.0.0.0`
-   (dispoñible en <http://localhost:8000/api/>).
+2. No contedor `backend`, inicia a API con `php artisan serve` (dispoñible en
+   <http://localhost:8000/api/>).
 3. No terminal desa xanela, no cartafol da aplicación, inicia Angular con
    `npm start` (dispoñible en <http://localhost:4200/>).
 
@@ -177,7 +181,8 @@ hurl tests/hurl/produtos.hurl
 ## Problemas habituais
 
 - **O navegador non abre `http://localhost:8000/`.** Comproba que `php artisan
-  serve` está en marcha coa opción `--host=0.0.0.0`.
+  serve` está en marcha. Se di `Server running on [http://127.0.0.1:8000]`, o
+  contedor é dunha versión anterior: recréao con `daw-stop` e `daw-start`.
 - **Con `--css tailwind`, os estilos non se actualizan en quente.** Arranca Vite
   nun segundo terminal do contedor con `npm run dev -- --host 0.0.0.0` (porto
   `5173`). O ficheiro `vite.config.js` xa vén preparado para Docker.

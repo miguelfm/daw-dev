@@ -135,6 +135,7 @@ As ordes `daw-*` son iguais en Linux (Bash, Zsh ou Fish) e en Windows
 | `daw-logs` | Segue os rexistros dos contedores. Preme `Ctrl+C` para saír |
 | `daw-code` | Abre o proxecto directamente no Dev Container de VS Code (en Windows tamén `-Wsl` e `-Local`; en Linux/macOS `--local`) |
 | `daw-code-frontend` | Abre os proxectos de Angular (DWCC) en VS Code, dentro do seu contedor |
+| `daw-code-pfc` | Crea e abre o proxecto de fin de ciclo, con Laravel e Angular na mesma xanela |
 | `daw-web-root` | Amosa a ruta da raíz web (en Windows, `-Open` ábrea no Explorador) |
 | `daw-shell` | Abre a terminal do contedor de Apache e PHP como `ad` |
 | `daw-laravel-new` | Crea un proxecto Laravel (`--css`, `--db`, `--api`) na raíz web |
@@ -146,6 +147,7 @@ Para Angular, executa `daw-code-frontend`, que abre VS Code dentro do contedor.
 Consulta a [guía de Angular para DWCC][guia-angular].
 Para crear e executar proxectos de Laravel con `daw-laravel-new` (desde o
 terminal do equipo ou dentro de `daw-shell`), consulta a [guía de Laravel para DWCS][guia-laravel].
+Para o proxecto de fin de ciclo, consulta a [guía do PFC][guia-pfc].
 
 ## Enderezos dos servizos
 
@@ -162,9 +164,8 @@ terminal do equipo ou dentro de `daw-shell`), consulta a [guía de Laravel para 
 
 Estes portos só atenden no propio computador. Apache amosa a listaxe
 de ficheiros ao abrir un cartafol; para executar un `index.php`, abre o seu
-enderezo completo. Para Laravel e Vite dentro de `daw-shell`, indica o enderezo
-de escoita (`php artisan serve --host=0.0.0.0` e `npm run dev -- --host 0.0.0.0`)
-para chegar desde o navegador do equipo.
+enderezo completo. Para Vite dentro de `daw-shell`, indica o enderezo de escoita
+(`npm run dev -- --host 0.0.0.0`) para chegar desde o navegador do equipo.
 
 As contas incluídas en MariaDB son as seguintes:
 
@@ -385,5 +386,6 @@ KVM, permitindo alternar con VirtualBox sen reiniciar.
 
 [guia-angular]: https://github.com/miguelfm/daw-dev/blob/main/docs/guia-angular-alumnado.md
 [guia-laravel]: https://github.com/miguelfm/daw-dev/blob/main/docs/guia-laravel-alumnado.md
+[guia-pfc]: https://github.com/miguelfm/daw-dev/blob/main/docs/guia-pfc-alumnado.md
 [instalacion-windows]: https://github.com/miguelfm/daw-dev/blob/main/docs/wsl2-alumnado.md#1-instalaci%C3%B3n-s%C3%B3-a-primeira-vez
 [instalacion-linux]: https://github.com/miguelfm/daw-dev#posta-en-marcha

@@ -82,6 +82,7 @@ $commands = [ordered]@{
     'daw-code' = 'code'
     'daw-code-frontend' = 'code-frontend'
     'daw-code-angular' = 'code-frontend'
+    'daw-code-pfc' = 'code-pfc'
     'daw-web-root' = 'web-root'
     'daw-www' = 'www'
     'daw-help' = 'help'

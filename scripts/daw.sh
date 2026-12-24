@@ -61,6 +61,7 @@ migrar_env() {
 # daw-start-frontend) e a de Dev Containers. En backend, esta engade o proxecto en ~/daw, Xdebug
 # cara a localhost e a súa propia entrada; en frontend, quita o servidor SSH. Dev Containers
 # reutiliza sen recrealo calquera contedor do servizo que xa exista, e Compose recrea o de Dev Containers.
+# pfc só ten a de Dev Containers (daw-code-pfc).
 # read_state SERVIZO garda o do seu contedor: STATE_MODE é compose, devcontainer ou none;
 # STATE_STATUS, running ou stopped; e STATE_STALE, «-» ou por que o contedor xa non corresponde
 # aos ficheiros do proxecto.
@@ -69,7 +70,7 @@ read_state() {
     command -v python3 >/dev/null || return 1
     local state
     state=$(python3 "$SCRIPT_DIR/daw_helpers.py" container-state "$1" "$PROJECT_DIR" \
-        "${COMPOSE_ARGS[@]}" --profile frontend) || return 1
+        "${COMPOSE_ARGS[@]}" --profile frontend --profile pfc) || return 1
     read -r STATE_ID STATE_MODE STATE_STATUS STATE_STALE <<< "$state"
 }
 
@@ -157,7 +158,7 @@ rename_old_images() {
 }
 
 # Fonte única da lista de ordes daw-* (sen táboas asociativas, compatible con Bash 3.2 de macOS).
-LINUX_COMMANDS='daw daw-start daw-start-all daw-start-db daw-start-frontend daw-start-angular daw-start-doc daw-code daw-code-frontend daw-code-angular daw-web-root daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-shell daw-shell daw-laravel-new daw-publicar daw-help'
+LINUX_COMMANDS='daw daw-start daw-start-all daw-start-db daw-start-frontend daw-start-angular daw-start-doc daw-code daw-code-frontend daw-code-angular daw-code-pfc daw-web-root daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-shell daw-shell daw-laravel-new daw-publicar daw-help'
 MODEL_COMMANDS='daw daw-start daw-start-all daw-start-db daw-start-doc daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-root daw-web-shell daw-shell daw-laravel-new daw-help'
 
 list_commands() {
@@ -222,10 +223,98 @@ wait_docker() {
     return 1
 }
 
+# --- daw-code-pfc: o proxecto de fin de ciclo ---
+# Vai en <raíz web>/<nome>, cun só repositorio: Laravel en backend/ e Angular en frontend/.
+
+# Con LC_ALL=C: noutras linguas, [a-z] vale tamén para o ñ e as letras con acento.
+pfc_valid_name() {
+    local LC_ALL=C
+    [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$ ]]
+}
+
+# A imaxe de PHP trae Angular CLI desde o 24-12-2026: NG_CLI_ANALYTICS di se a deste equipo é das novas.
+pfc_image_current() {
+    local env
+    env=$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null) || return 0
+    [[ $env == *NG_CLI_ANALYTICS=* ]]
+}
+
+pfc_image() {
+    local image title
+    image=$(docker compose "${COMPOSE_ARGS[@]}" --profile pfc config --images pfc) || return 1
+    # Se non está no equipo, descárgaa docker compose run.
+    ! pfc_image_current "$image" || return 0
+    title=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.title"}}' "$image" 2>/dev/null) || title=
+    if [[ $title != daw-php ]]; then
+        echo "Erro: a imaxe $image deste equipo é anterior ao PFC. Constrúea de novo: docker compose build backend" >&2
+        return 1
+    fi
+    echo 'A imaxe de PHP deste equipo é anterior ao PFC: descárgase a actual.' >&2
+    docker compose "${COMPOSE_ARGS[@]}" pull backend >&2 || return 1
+    if ! pfc_image_current "$image"; then
+        echo "Erro: a imaxe $image publicada aínda non trae Angular CLI. Repite a orde máis tarde." >&2
+        return 1
+    fi
+}
+
+# Crea a base de datos do proxecto cando MariaDB atende: nun volume novo tarda uns segundos.
+pfc_database() {
+    local out='' i
+    if ! docker compose "${COMPOSE_ARGS[@]}" up -d db >&2; then
+        echo 'Erro: MariaDB non arrancou.' >&2
+        return 1
+    fi
+    for ((i = 0; i < 120; i++)); do
+        out=$(docker compose "${COMPOSE_ARGS[@]}" exec -T db sh -s "$1" < "$SCRIPT_DIR/pfc/database.sh" 2>&1) && return 0
+        # Nun volume anterior ao 24-11-2026, o contrasinal cámbiao antes docker/mariadb/healthcheck.sh.
+        [[ $i -lt 20 || $out != *'Access denied'* ]] || break
+        sleep 0.5
+    done
+    echo "Aviso: non se puido crear a base de datos $1: ${out##*$'\n'}" >&2
+}
+
+# Deixa o proxecto listo e a súa ruta en PFC_WORKSPACE: créao se é novo e, se vén doutro equipo,
+# instala o que non se garda en Git. As mensaxes van á saída de erros: daw.ps1 le a ruta na normal.
+PFC_WORKSPACE='' PFC_TMP=''
+prepare_pfc() {
+    local name=${1:-pfc} web database=pfc
+    if ! pfc_valid_name "$name"; then
+        echo "Erro: nome de proxecto non válido: $name (só letras sen acento, díxitos, - e _)." >&2
+        return 2
+    fi
+    command -v python3 >/dev/null || { echo 'Erro: daw-code-pfc require Python 3.' >&2; return 1; }
+    wait_docker || { echo 'Erro: Docker non responde.' >&2; return 1; }
+    { migrar_env; remove_old_services; rename_old_images; } >&2
+    web=$(python3 "$SCRIPT_DIR/daw_helpers.py" service-mount pfc /home/ad/html "$PROJECT_DIR" \
+        "${COMPOSE_ARGS[@]}" --profile pfc) || return 1
+    # O prefixo evita usar a base de datos dun exercicio de clase co mesmo nome.
+    [[ $name == pfc ]] || database=pfc_$(LC_ALL=C tr 'A-Z-' 'a-z_' <<< "$name")
+    pfc_database "$database" || return 1
+    if [[ ! -f $web/$name/backend/vendor/autoload.php || ! -e $web/$name/backend/.env
+        || ! -e $web/$name/frontend/node_modules/.package-lock.json ]]; then
+        pfc_image || return 1
+        mkdir -p "$web"
+        # Os restos dunha creación que se matou sen deixala rematar.
+        find "$web" -maxdepth 1 -name '.daw-pfc-*' -mmin +120 -exec rm -rf -- {} + 2>/dev/null || true
+        PFC_TMP=$(mktemp -d "$web/.daw-pfc-XXXXXX") || return 1
+        # Con Ctrl+C, docker compose run remata antes ca o contedor, que aínda estaría escribindo.
+        trap 'docker rm -f "${PFC_TMP##*/.}" >/dev/null 2>&1; rm -rf -- "$PFC_TMP"' EXIT
+        # Co usuario do equipo, para que os ficheiros sexan seus aínda que a imaxe leve outro uid.
+        if ! docker compose "${COMPOSE_ARGS[@]}" run --rm --no-deps -T --name "${PFC_TMP##*/.}" \
+            -u "$(id -u):$(id -g)" -e HOME=/tmp/daw-pfc -v "$web:/pfc" -v "$SCRIPT_DIR/pfc:/opt/daw-pfc:ro" \
+            backend bash /opt/daw-pfc/new.sh "$name" "$database" "${PFC_TMP##*/}" >&2; then
+            echo "Erro: non se rematou de preparar $web/$name. Corrixe o erro de arriba e repite a orde." >&2
+            return 1
+        fi
+    fi
+    python3 "$SCRIPT_DIR/daw_helpers.py" pfc-devcontainer "$PROJECT_DIR" "$web/$name" || return 1
+    PFC_WORKSPACE=$web/$name
+}
+
 show_help() {
     cat << 'EOF'
 Uso: daw-start | daw-start-all | daw-start-db | daw-start-frontend | daw-start-doc
-     daw-code | daw-code-frontend | daw-web-root | daw-stop | daw-stop-all | daw-stop-doc
+     daw-code | daw-code-frontend | daw-code-pfc | daw-web-root | daw-stop | daw-stop-all | daw-stop-doc
      daw-status | daw-logs | daw-shell | daw-laravel-new | daw-publicar | daw-help
 
 Comandos dispoñibles:
@@ -242,6 +331,8 @@ Comandos dispoñibles:
   daw-code-frontend  Abre os proxectos de Angular en VS Code, dentro do contedor frontend e sen
                  SSH. Ten as mesmas opcións ca daw-code.
   daw-code-angular   Alias de daw-code-frontend.
+  daw-code-pfc [nome]  Abre o proxecto de fin de ciclo, con Laravel e Angular na mesma xanela. A
+                 primeira vez créao en <raíz web>/<nome> (pfc, se non se indica). Admite --local.
   daw-web-root   Amosa a ruta da raíz web de Apache no sistema anfitrión.
   daw-stop       Para os contedores da contorna DAW Dev sen borrar datos.
   daw-stop-all   Para todos os contedores: backend, db, db-admin, frontend e documentación.
@@ -255,9 +346,9 @@ Comandos dispoñibles:
   daw-help       Mostra esta axuda.
 
 Tamén podes invocar:
-  daw <start|start-all|start-db|start-frontend|start-doc|code|code-frontend|web-root|stop|stop-all|stop-doc|status|logs|shell|laravel-new|check|publicar|help> [argumentos...]
+  daw <start|start-all|start-db|start-frontend|start-doc|code|code-frontend|code-pfc|web-root|stop|stop-all|stop-doc|status|logs|shell|laravel-new|check|publicar|help> [argumentos...]
 
-Os contedores levan o nome do servizo con -c: backend-c, db-c, db-admin-c, frontend-c,
+Os contedores levan o nome do servizo con -c: backend-c, db-c, db-admin-c, frontend-c, pfc-c,
 doc-php-c, doc-web-c e doc-laravel-c (docker exec -it backend-c bash).
 EOF
 }
@@ -273,6 +364,7 @@ case "$PROG_NAME" in
     daw-start-doc)      ACTION="start-doc" ;;
     daw-code)           ACTION="code" ;;
     daw-code-frontend|daw-code-angular) ACTION="code-frontend" ;;
+    daw-code-pfc)       ACTION="code-pfc" ;;
     daw-web-root)       ACTION="web-root" ;;
     daw-stop)           ACTION="stop" ;;
     daw-stop-all)       ACTION="stop-all" ;;
@@ -336,7 +428,8 @@ case "$ACTION" in
         case "$service" in
             backend) creator=daw-start ;;
             frontend) creator=daw-start-frontend ;;
-            *) echo "Servizo sen Dev Container: $service (backend ou frontend)." >&2; exit 2 ;;
+            pfc) creator='docker compose' ;;
+            *) echo "Servizo sen Dev Container: $service (backend, frontend ou pfc)." >&2; exit 2 ;;
         esac
         if ! wait_docker; then
             echo "Aviso: Docker non responde; Dev Containers usará o contedor $service que atope." >&2
@@ -344,6 +437,9 @@ case "$ACTION" in
         fi
         remove_old_services
         rename_old_images
+        if [[ $service == pfc ]] && ! docker compose "${COMPOSE_ARGS[@]}" up -d db; then
+            echo 'Aviso: MariaDB non arrancou; o proxecto ábrese sen base de datos.' >&2
+        fi
         if ! read_state "$service"; then
             echo "Aviso: non se puido comprobar o contedor $service (precisa Python 3)." >&2
             exit 0
@@ -358,6 +454,11 @@ case "$ACTION" in
             echo "Retírase $service-c para que Dev Containers o cree de novo: $reason."
             docker rm -f "$STATE_ID" >/dev/null
         fi
+        ;;
+    prepare-pfc)
+        # daw-code-pfc sen abrir VS Code: para daw.ps1, que le a ruta.
+        prepare_pfc "$@"
+        printf '%s\n' "$PFC_WORKSPACE"
         ;;
     restart-backend)
         # A activación da aula, despois de copiar os ficheiros do proxecto: recrea backend se
@@ -376,14 +477,14 @@ case "$ACTION" in
         # Para daw.ps1, que arranca os contedores desde Windows
         ;;
     stop|stop-all)
-        for service in backend frontend; do
+        for service in backend frontend pfc; do
             # Con argumentos (daw-stop frontend) só se paran os servizos indicados.
             [[ $# -eq 0 || " $* " == *" $service "* ]] || continue
             if read_state "$service" 2>/dev/null && in_devcontainer; then
                 echo "$service-c está aberto en Dev Containers: a xanela de VS Code perderá a conexión («Cannot reconnect»). Ábrea de novo con Reopen in Container."
             fi
         done
-        docker compose "${COMPOSE_ARGS[@]}" --profile frontend --profile doc stop "$@"
+        docker compose "${COMPOSE_ARGS[@]}" --profile frontend --profile doc --profile pfc stop "$@"
         ;;
     stop-doc)
         docker compose "${COMPOSE_ARGS[@]}" --profile doc stop doc-php doc-web doc-laravel "$@"
@@ -392,7 +493,7 @@ case "$ACTION" in
         docker compose "${COMPOSE_ARGS[@]}" ps --all --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" "$@"
         ;;
     logs)
-        docker compose "${COMPOSE_ARGS[@]}" --profile frontend --profile doc logs --tail 100 -f "$@"
+        docker compose "${COMPOSE_ARGS[@]}" --profile frontend --profile doc --profile pfc logs --tail 100 -f "$@"
         ;;
     start-doc)
         ensure_doc_images
@@ -431,9 +532,10 @@ case "$ACTION" in
     --list-commands|list-commands)
         list_commands "${1:-}"
         ;;
-    code|code-frontend)
+    code|code-frontend|code-pfc)
         code_mode=default
         code_args=()
+        pfc_name=
         while [[ $# -gt 0 ]]; do
             case "$1" in
                 --local)
@@ -452,17 +554,46 @@ case "$ACTION" in
                     break
                     ;;
                 *)
-                    code_args+=("$1")
+                    if [[ $ACTION == code-pfc && -z $pfc_name && $1 != -* ]]; then
+                        pfc_name=$1
+                    else
+                        code_args+=("$1")
+                    fi
                     shift
                     ;;
             esac
         done
-        if [[ $ACTION == code-frontend ]]; then
-            # Fóra do contedor pode non haber Node nin Angular CLI: sen el, non se abre outra cousa.
+        # Fóra do contedor pode non haber Node nin Angular CLI: sen el, daw-code-frontend e
+        # daw-code-pfc non abren outra cousa.
+        code_name='daw-code --container'
+        if [[ $ACTION != code ]]; then
+            code_name=daw-$ACTION
             [[ $code_mode == local ]] || code_mode=container
+        fi
+        code_bin=$(command -v code 2>/dev/null || true)
+        if [[ -z $code_bin && -x '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code' ]]; then
+            code_bin='/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code'
+        fi
+        [[ -n $code_bin ]] || { echo 'Erro: non se atopou VS Code (code).' >&2; exit 1; }
+        has_dc_ext=0
+        for ext in "${DAW_VSCODE_EXTENSIONS_DIR:-$HOME/.vscode/extensions}"/ms-vscode-remote.remote-containers-*; do
+            if [[ -d $ext ]]; then
+                has_dc_ext=1
+                break
+            fi
+        done
+        if [[ $code_mode == container && $has_dc_ext -ne 1 ]]; then
+            echo "Erro: precísase a extensión Dev Containers (ms-vscode-remote.remote-containers) para $code_name." >&2
+            [[ $ACTION != code-frontend ]] || echo 'Sen ela, podes conectar por SSH: daw-start-frontend.' >&2
+            exit 1
+        fi
+        if [[ $ACTION == code-frontend ]]; then
             # Os proxectos de Angular; na aula van fóra da contorna (~/.daw), en ~/angular.
             workspace=$PROJECT_DIR/angular
             [[ $PROJECT_DIR != */.daw ]] || workspace=${PROJECT_DIR%/.daw}/angular
+        elif [[ $ACTION == code-pfc ]]; then
+            prepare_pfc "$pfc_name"
+            workspace=$PFC_WORKSPACE
         else
             # Se a raíz web ten o seu propio .devcontainer, é o espazo de traballo: na aula, ~/html (a
             # contorna está en ~/.daw), ou unha instalación local con WWW_DIR fóra do proxecto.
@@ -472,39 +603,21 @@ case "$ACTION" in
                 workspace=$web
             fi
         fi
-        code_bin=$(command -v code 2>/dev/null || true)
-        if [[ -z $code_bin && -x '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code' ]]; then
-            code_bin='/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code'
-        fi
-        [[ -n $code_bin ]] || { echo 'Erro: non se atopou VS Code (code).' >&2; exit 1; }
         open_code=("$code_bin" --new-window)
-        # Angular ábrese co perfil que VS Code teña asociado ao cartafol, ou co predeterminado: un
-        # perfil que non existise crearíase baleiro, sen a extensión Dev Containers.
-        [[ $ACTION == code-frontend ]] || open_code+=(--profile 'DWCS - PHP')
+        # Angular e o PFC ábrense co perfil que VS Code teña asociado ao cartafol, ou co predeterminado:
+        # un perfil que non existise crearíase baleiro, sen a extensión Dev Containers.
+        [[ $ACTION != code ]] || open_code+=(--profile 'DWCS - PHP')
         if command -v python3 >/dev/null 2>&1; then
             python3 "$SCRIPT_DIR/daw_helpers.py" prune-vscode-stale --quiet || true
         fi
         if [[ $code_mode != local ]]; then
-            ext_dir=${DAW_VSCODE_EXTENSIONS_DIR:-$HOME/.vscode/extensions}
-            has_dc_ext=0
-            for ext in "$ext_dir"/ms-vscode-remote.remote-containers-*; do
-                if [[ -d $ext ]]; then
-                    has_dc_ext=1
-                    break
-                fi
-            done
             if [[ $has_dc_ext -eq 1 && -f $workspace/.devcontainer/devcontainer.json ]] && command -v python3 >/dev/null 2>&1; then
                 dc_uri=$(python3 "$SCRIPT_DIR/daw_helpers.py" devcontainer-uri "$workspace")
                 "${open_code[@]}" --folder-uri "$dc_uri" ${code_args[@]+"${code_args[@]}"}
                 exit $?
             fi
             if [[ $code_mode == container ]]; then
-                code_name=daw-code-frontend
-                [[ $ACTION == code-frontend ]] || code_name='daw-code --container'
-                if [[ $has_dc_ext -ne 1 ]]; then
-                    echo "Erro: precísase a extensión Dev Containers (ms-vscode-remote.remote-containers) para $code_name." >&2
-                    [[ $ACTION == code ]] || echo 'Sen ela, podes conectar por SSH: daw-start-frontend.' >&2
-                elif [[ ! -f $workspace/.devcontainer/devcontainer.json ]]; then
+                if [[ ! -f $workspace/.devcontainer/devcontainer.json ]]; then
                     echo "Erro: non se atopou .devcontainer/devcontainer.json en $workspace." >&2
                 else
                     echo "Erro: $code_name require Python 3." >&2

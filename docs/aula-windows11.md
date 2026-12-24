@@ -485,6 +485,13 @@ O manifesto garda a imaxe en `Images`, co seu SHA256; `Assert-DawPackage` compr�
 en cada conta, se aínda non a ten. `daw-stop` e `daw-logs` inclúen o perfil `frontend`: sen el,
 Compose non para os servizos dun perfil.
 
+### Proxecto de fin de ciclo (Laravel e Angular)
+
+`daw-code-pfc` usa a imaxe de PHP do modelo, que desde o 24-12-2026 tamén trae Angular CLI: non fai falta
+engadir outra ao paquete. O proxecto créase en `~/html` e descarga Laravel e Angular de Internet. Coa imaxe dun
+paquete anterior, a orde descarga a actual de GHCR antes de crealo. O seu uso está na
+[guía do PFC para o alumnado](guia-pfc-alumnado.md).
+
 ### VS Code Server sen Internet
 
 Ao abrir o proxecto en WSL ou no Dev Container, VS Code necesita o VS Code Server do seu
@@ -637,6 +644,7 @@ Abre unha terminal nova despois da primeira instalación:
 | `daw-code` | Abre `~/html` directamente no Dev Container de PHP (`-Container` é alias) |
 | `daw-code -Wsl` | Abre `~/html` en VS Code conectado a WSL sen Dev Container |
 | `daw-code-frontend` | Abre `~/angular` directamente no Dev Container de Angular, sen SSH |
+| `daw-code-pfc [nome]` | Abre o proxecto de fin de ciclo, `~/html/<nome>` (`pfc` por defecto). A primeira vez créao |
 | `daw-web-root -Open` | Abre a raíz web no Explorador. `daw-web-root` amosa as rutas de Windows e de WSL. |
 | `daw-wsl-shell` | Abre `linux` no cartafol persoal, tamén con Docker parado |
 | `daw-shell` | Abre a terminal do contedor de Apache e PHP |

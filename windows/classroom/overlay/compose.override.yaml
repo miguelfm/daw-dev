@@ -51,6 +51,12 @@ services:
       # Os proxectos de Angular, en ~/angular
       - ../angular:/home/node/proxectos
 
+  pfc:
+    volumes:
+      # O proxecto de fin de ciclo vai na raíz web, e as extensións de PHP son as do paquete
+      - ../html:/home/ad/html
+      - vscode-extensions:/home/ad/.vscode-server/extensions
+
 volumes:
   vscode-extensions:
     # Nome fixo: install-user.ps1 énchea antes de crear o contedor.

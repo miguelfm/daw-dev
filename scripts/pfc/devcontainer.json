@@ -1,0 +1,45 @@
+{
+    // Xerado por daw-code-pfc para este equipo: non o edites nin o gardes en Git.
+    // Laravel e Angular no mesmo contedor (pfc-c), cun só repositorio. A definición do servizo
+    // está en compose.yaml de DAW Dev.
+    "name": "DAW PFC",
+    "dockerComposeFile": __COMPOSE_FILES__,
+    "service": "pfc",
+    // Ao pechar a xanela, VS Code para só este servizo: MariaDB segue en marcha.
+    "runServices": ["pfc"],
+    // Arrinca MariaDB e retira un contedor anterior a un cambio da contorna. Sen bash nin Docker,
+    // non impide abrilo.
+    "initializeCommand": "bash \"${localWorkspaceFolder}/__DAW__/scripts/daw.sh\" prepare-devcontainer pfc || exit 0",
+    // As bibliotecas do navegador de Playwright non van na imaxe (222 MB): instálanse co
+    // contedor, só se o proxecto o usa.
+    "postCreateCommand": "cd frontend 2>/dev/null && test -x node_modules/.bin/playwright && npx playwright install --with-deps chromium || true",
+    "workspaceFolder": "/home/ad/html/__NAME__",
+    "remoteUser": "ad",
+    "shutdownAction": "stopCompose",
+    // VS Code reenvía os portos desde dentro do contedor: compose.yaml non os publica.
+    "forwardPorts": [4200, 8000],
+    "portsAttributes": {
+        "4200": { "label": "Cliente (Angular)", "onAutoForward": "silent" },
+        "8000": { "label": "API (Laravel)", "onAutoForward": "silent" },
+        "9003": { "label": "Xdebug", "onAutoForward": "ignore" }
+    },
+    "customizations": {
+        "vscode": {
+            "settings": {
+                // Dentro do contedor a shell é local; non se usa docker exec.
+                "terminal.integrated.profiles.linux": {
+                    "bash": {
+                        "path": "/bin/bash"
+                    }
+                },
+                "terminal.integrated.defaultProfile.linux": "bash"
+            },
+            "extensions": [
+                "xdebug.php-debug",
+                "bmewburn.vscode-intelephense-client",
+                "onecentlin.laravel-blade",
+                "angular.ng-template"
+            ]
+        }
+    }
+}

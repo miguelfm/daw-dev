@@ -1,0 +1,30 @@
+{
+    // F5: arrinca a API e o cliente, abre o navegador e para nos puntos de interrupción dos dous.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "API (Xdebug)",
+            "type": "php",
+            "request": "launch",
+            "port": 9003,
+            "presentation": { "hidden": true }
+        },
+        {
+            // Con Edge en vez de Chrome: "type": "msedge"
+            "name": "Cliente (navegador)",
+            "type": "chrome",
+            "request": "launch",
+            "url": "http://localhost:4200/",
+            "webRoot": "${workspaceFolder}/frontend",
+            "presentation": { "hidden": true }
+        }
+    ],
+    "compounds": [
+        {
+            "name": "PFC",
+            "configurations": ["API (Xdebug)", "Cliente (navegador)"],
+            "preLaunchTask": "PFC",
+            "stopAll": true
+        }
+    ]
+}
