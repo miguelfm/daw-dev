@@ -46,7 +46,7 @@ jobs:
           echo "DEVCONTAINER_BIN=$RUNNER_TEMP/devcontainers/node_modules/.bin/devcontainer" >> "$GITHUB_ENV"
       - name: Pull the images, with retries
         shell: bash
-        run: docker compose config --images | xargs ./tests/pull-images.sh
+        run: docker compose --profile frontend config --images | xargs ./tests/pull-images.sh
       - name: daw-start and Dev Containers
         run: |
           "$DEVCONTAINER_BIN" --version

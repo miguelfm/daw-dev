@@ -129,11 +129,12 @@ As ordes `daw-*` son iguais en Linux (Bash, Zsh ou Fish) e en Windows
 | `daw-start` | Arranca só o contedor `backend` |
 | `daw-start-db` | Arranca o backend e MariaDB |
 | `daw-start-all` | Arranca o backend, MariaDB e phpMyAdmin |
-| `daw-start-frontend` | Arranca o contedor de Angular (DWCC) |
+| `daw-start-frontend` | Arranca o contedor de Angular (DWCC) para conectar por SSH |
 | `daw-start-doc` | Arranca a documentación sen conexión (`daw-stop-doc` páraa) |
 | `daw-status` | Amosa os contedores, o seu estado e os portos |
 | `daw-logs` | Segue os rexistros dos contedores. Preme `Ctrl+C` para saír |
 | `daw-code` | Abre o proxecto directamente no Dev Container de VS Code (en Windows tamén `-Wsl` e `-Local`; en Linux/macOS `--local`) |
+| `daw-code-frontend` | Abre os proxectos de Angular (DWCC) en VS Code, dentro do seu contedor |
 | `daw-web-root` | Amosa a ruta da raíz web (en Windows, `-Open` ábrea no Explorador) |
 | `daw-shell` | Abre a terminal do contedor de Apache e PHP como `ad` |
 | `daw-laravel-new` | Crea un proxecto Laravel (`--css`, `--db`, `--api`) na raíz web |
@@ -141,8 +142,8 @@ As ordes `daw-*` son iguais en Linux (Bash, Zsh ou Fish) e en Windows
 | `daw-stop` | Para DAW Dev ao rematar e conserva os ficheiros e a base de datos |
 | `daw-help` | Lista as ordes |
 
-Para Angular, executa `daw-start-frontend` e conéctate en VS Code por
-**Remote - SSH** a `dwcc-angular`. Consulta a [guía de Angular para DWCC][guia-angular].
+Para Angular, executa `daw-code-frontend`, que abre VS Code dentro do contedor.
+Consulta a [guía de Angular para DWCC][guia-angular].
 Para crear e executar proxectos de Laravel con `daw-laravel-new` (desde o
 terminal do equipo ou dentro de `daw-shell`), consulta a [guía de Laravel para DWCS][guia-laravel].
 

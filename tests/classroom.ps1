@@ -572,7 +572,7 @@ exit 0
         $stage=Join-Path $script:Temp 'stage'
         $m=New-DawProjectStage (Join-Path $script:Repo 'windows/classroom') $stage
         $paths=@($m.Files|ForEach-Object {$_.Path})
-        foreach($p in @('compose.override.yaml','html/.devcontainer/devcontainer.json','html/.devcontainer/compose.devcontainer.yaml','html/.vscode/launch.json','html/.vscode/settings.json','docs/guia-daw-dev.pdf','scripts/daw.sh','docker/classroom/zz-classroom.ini','data/README.txt')){Assert ($p -in $paths) "Missing $p"}
+        foreach($p in @('compose.override.yaml','html/.devcontainer/devcontainer.json','html/.devcontainer/compose.devcontainer.yaml','html/.vscode/launch.json','html/.vscode/settings.json','angular/.devcontainer/devcontainer.json','angular/.devcontainer/compose.devcontainer.yaml','docs/guia-daw-dev.pdf','scripts/daw.sh','docker/classroom/zz-classroom.ini','data/README.txt')){Assert ($p -in $paths) "Missing $p"}
         # In the classroom the environment is ~/.daw: VS Code opens ~/html, with its own settings.
         foreach($p in @('.devcontainer/devcontainer.json','.devcontainer/compose.devcontainer.yaml','.vscode/launch.json','.vscode/settings.json')){Assert ($p -notin $paths) "Unused in the classroom: $p"}
         $settings=[IO.File]::ReadAllBytes((Join-Path $stage 'files/html/.vscode/settings.json'))
@@ -590,7 +590,7 @@ exit 0
         Throws {Assert-DawProjectOverlay $stage} 'SHA256 do script'
     }
     Test 'project paths stay inside the project and outside the web code' {
-        foreach($p in @('compose.override.yaml','html/.devcontainer/devcontainer.json','html/.vscode/launch.json','data/README.txt','angular/README.txt','docker/classroom/zz-classroom.ini')){Assert (Test-DawProjectPath $p) "Rejected: $p"}
+        foreach($p in @('compose.override.yaml','html/.devcontainer/devcontainer.json','html/.vscode/launch.json','data/README.txt','angular/README.txt','angular/.devcontainer/devcontainer.json','docker/classroom/zz-classroom.ini')){Assert (Test-DawProjectPath $p) "Rejected: $p"}
         foreach($p in @('','/etc/passwd','../x','a/../../x','a/./b','www','www/u3/t1.php','WWW/x','html','html/u3/t1.php','html/index.php','html/.vscodex/a','a\b','a//b','a b','C:/x')){Assert (-not(Test-DawProjectPath $p)) "Accepted: $p"}
         # A manifest edited by hand cannot reach outside the project either.
         $stage=Join-Path $script:Temp 'stage-paths'
@@ -612,6 +612,28 @@ exit 0
         Assert (($aula.customizations|ConvertTo-Json -Depth 8) -eq ($repo.customizations|ConvertTo-Json -Depth 8)) 'Same VS Code settings and extensions'
         $compose=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/classroom/overlay/html/.devcontainer/compose.devcontainer.yaml'))
         Assert ($compose.Contains('XDEBUG_CONFIG: client_host=localhost') -and $compose.Contains('build: !reset null') -and $compose -notmatch '- \.:') 'No project mount: the override mounts ~/html'
+    }
+    Test 'the Angular Dev Container opens the projects without SSH, in the repository and in the classroom' {
+        $read={param($path) ([IO.File]::ReadAllLines((Join-Path $script:Repo $path))|Where-Object {$_ -notmatch '^\s*//'}) -join [char]10|ConvertFrom-Json}
+        $repo=& $read 'angular/.devcontainer/devcontainer.json'
+        $aula=& $read 'windows/classroom/overlay/angular/.devcontainer/devcontainer.json'
+        Assert (($repo.dockerComposeFile -join ',') -eq '../../compose.yaml,compose.devcontainer.yaml') ($repo.dockerComposeFile -join ',')
+        Assert (($aula.dockerComposeFile -join ',') -eq '../../.daw/compose.yaml,../../.daw/compose.override.yaml,compose.devcontainer.yaml') ($aula.dockerComposeFile -join ',')
+        Assert ($repo.initializeCommand.Contains('${localWorkspaceFolder}/../scripts/daw.sh\" prepare-devcontainer frontend'.Replace('\"','"'))) $repo.initializeCommand
+        Assert ($aula.initializeCommand.Contains('${localWorkspaceFolder}/../.daw/scripts/daw.sh\" prepare-devcontainer frontend'.Replace('\"','"'))) $aula.initializeCommand
+        # Closing the window stops only runServices: PHP and MariaDB keep running.
+        Assert ($repo.service -ceq 'frontend' -and ($repo.runServices -join ',') -ceq 'frontend' -and $repo.workspaceFolder -ceq '/home/node/proxectos' -and $repo.remoteUser -ceq 'node')
+        # VS Code forwards the port of ng serve, F5 included.
+        Assert (($repo.forwardPorts -join ',') -eq '4200') ($repo.forwardPorts -join ',')
+        foreach($name in 'name','service','runServices','workspaceFolder','remoteUser','shutdownAction','forwardPorts','portsAttributes','customizations'){
+            Assert (($aula.$name|ConvertTo-Json -Depth 8) -ceq ($repo.$name|ConvertTo-Json -Depth 8)) "Differs from the repository: $name"
+        }
+        $lines={param($path) @([IO.File]::ReadAllLines((Join-Path $script:Repo $path))|Where-Object {$_ -notmatch '^\s*#'})}
+        $a=& $lines 'angular/.devcontainer/compose.devcontainer.yaml'
+        $b=& $lines 'windows/classroom/overlay/angular/.devcontainer/compose.devcontainer.yaml'
+        Assert ((($a -join [char]10).Replace('- ./angular:','- ../angular:')) -ceq ($b -join [char]10)) 'Only the path of the projects changes in the classroom'
+        foreach($s in 'command: sleep infinity','ports: !reset []','healthcheck: !reset null','build: !reset null','NODE_OPTIONS: --dns-result-order=ipv4first'){Assert (($a -join [char]10).Contains($s)) "Missing: $s"}
+        Assert (-not(($a -join [char]10) -match 'chave|claves')) 'It needs no SSH key'
     }
     Test 'extra Docker images in the package are registered, verified and copied' {
         $dest=Join-Path $script:Temp 'package-images'
@@ -898,6 +920,7 @@ foreach(`$n in `$Number){
         Assert ($compose.Count -eq 1 -and $compose[0].Value -match '--profile angular up .* angular$') (($compose|ForEach-Object Value) -join ' | ')
         $install=[IO.File]::ReadAllText((Join-Path $script:Repo 'windows/install-daw-commands.ps1'))
         Assert ($install.Contains("'daw-start-frontend' = 'start-frontend'") -and $install.Contains("'daw-start-angular' = 'start-frontend'"))
+        Assert ($install.Contains("'daw-code-frontend' = 'code-frontend'") -and $install.Contains("'daw-code-angular' = 'code-frontend'"))
     }
     Test 'the MariaDB health check changes the previous default password and reaches the classroom' {
         $compose=[IO.File]::ReadAllText((Join-Path $script:Repo 'compose.yaml'))
@@ -1295,6 +1318,72 @@ foreach(`$n in `$Number){
             Throws { & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -Wsl -Container } 'Choose only one'
             Throws { & $dawPath -Action code -Distribution linux -ProjectPath /home/ad/.daw -Local -Container } 'Choose only one'
             Throws { & $dawPath -Action code -Distribution Debian -ProjectPath 'C:\proxectos\daw-dev' -Wsl } '-Wsl requires a project inside WSL'
+        }finally{
+            foreach($k in $saved.Keys){
+                if($null -eq $saved[$k]){Remove-Item "env:$k" -ErrorAction SilentlyContinue}else{Set-Item "env:$k" $saved[$k]}
+            }
+        }
+    }
+    Test 'daw-code-frontend opens the Angular Dev Container with the image of the package, or offers SSH' {
+        $dawPath=Join-Path $script:Repo 'windows/daw.ps1'
+        $fakeRoot=Join-Path $script:Temp 'fake-code-frontend'
+        $fakeExtDir=Join-Path $fakeRoot 'ext';$fakeEmptyExtDir=Join-Path $fakeRoot 'ext-empty'
+        New-Item -ItemType Directory -Path (Join-Path $fakeRoot 'bin'),(Join-Path $fakeExtDir 'ms-vscode-remote.remote-containers-0.440.0'),$fakeEmptyExtDir -Force|Out-Null
+        $fakeCodeCmd=Join-Path $fakeRoot 'bin/code.cmd'
+        [IO.File]::WriteAllText($fakeCodeCmd,'@echo off');[IO.File]::WriteAllText((Join-Path $fakeRoot 'Code.exe'),'fake')
+        $archive=Join-Path $fakeRoot 'daw-angular.tar.gz';[IO.File]::WriteAllText($archive,'angular bytes')
+        $saved=@{}
+        foreach($k in 'DAW_SKIP_LAUNCHER_REPAIR','DAW_CODE_CMD','DAW_VSCODE_EXTENSIONS_DIR','DAW_PACKAGE_DIR','DAW_ANGULAR_ARCHIVE'){$saved[$k]=[Environment]::GetEnvironmentVariable($k)}
+        try{
+            $env:DAW_SKIP_LAUNCHER_REPAIR='1'
+            $env:DAW_CODE_CMD=$fakeCodeCmd
+            $env:DAW_VSCODE_EXTENSIONS_DIR=$fakeExtDir
+            $env:DAW_PACKAGE_DIR=Join-Path $fakeRoot 'no-classroom-pkg'
+            $env:DAW_ANGULAR_ARCHIVE=$archive
+            $wslCalls=[Collections.ArrayList]::new()
+            $codeStarts=[Collections.ArrayList]::new()
+            function wsl.exe {
+                $joined=$args -join ' '
+                $null=$wslCalls.Add($joined)
+                $global:LASTEXITCODE=0
+                if($joined -match '-l -q --running'){ return @('linux') }
+                if($joined -match 'cat .*/devcontainer\.json$'){ return @('{','  // comment','  "workspaceFolder": "/home/node/proxectos"','}') }
+                if($joined -match 'wslpath -u'){ return '/mnt/c/pkg/daw-angular.tar.gz' }
+                # The image is not in the distribution yet.
+                if($joined -match 'docker image inspect'){ $global:LASTEXITCODE=1 }
+            }
+            function Start-Process {
+                param($FilePath,$ArgumentList,$WorkingDirectory)
+                $null=$codeStarts.Add(@{FilePath=$FilePath;ArgumentList=@($ArgumentList)})
+            }
+            $index={param($text) for($n=0;$n -lt $wslCalls.Count;$n++){if($wslCalls[$n].Contains($text)){return $n}};return -1}
+
+            # 1. The classroom: ~/angular, in the container folder. daw-code-angular is the same.
+            foreach($action in 'code-frontend','code-angular'){
+                $wslCalls.Clear(); $codeStarts.Clear()
+                $null=& $dawPath -Action $action -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad
+                Assert ($codeStarts.Count -eq 1 -and $codeStarts[0].ArgumentList[0] -eq '--folder-uri' -and $codeStarts[0].ArgumentList[1] -match '^vscode-remote://dev-container\+([0-9a-f]+)/home/node/proxectos$') ($codeStarts|ConvertTo-Json -Depth 4)
+                $hex=$Matches[1]
+                $payload=[Text.Encoding]::UTF8.GetString([byte[]]@(for($i=0;$i -lt $hex.Length;$i+=2){[Convert]::ToByte($hex.Substring($i,2),16)}))|ConvertFrom-Json
+                Assert ($payload.hostPath -ceq '\\wsl.localhost\linux\home\ad\angular' -and $payload.configFile.path -ceq '/home/ad/angular/.devcontainer/devcontainer.json') ($payload|ConvertTo-Json -Compress)
+                # Docker first, then the image of the package, and then the check of the existing container.
+                $docker=& $index 'docker info';$load=& $index 'docker load -i /mnt/c/pkg/daw-angular.tar.gz';$prepare=& $index 'scripts/daw.sh prepare-devcontainer frontend'
+                Assert ($docker -ge 0 -and $docker -lt $load -and $load -lt $prepare) ($wslCalls|Out-String)
+                Assert ((& $index 'ssh') -eq -1) 'It needs no SSH key'
+            }
+            # 2. In a personal install, the angular folder of the project.
+            $wslCalls.Clear(); $codeStarts.Clear()
+            $null=& $dawPath -Action code-frontend -Distribution Debian -ProjectPath /home/ad/daw-dev -Wsl
+            Assert ($codeStarts.Count -eq 1 -and $codeStarts[0].ArgumentList[1] -ceq 'vscode-remote://wsl+Debian/home/ad/daw-dev/angular') ($codeStarts|ConvertTo-Json -Depth 4)
+            Assert ((& $index 'prepare-devcontainer') -eq -1) ($wslCalls|Out-String)
+            $codeStarts.Clear()
+            $null=& $dawPath -Action code-frontend -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad -Local
+            Assert ($codeStarts[0].ArgumentList[0] -ceq '"\\wsl.localhost\linux\home\ad\angular"') ($codeStarts|ConvertTo-Json -Depth 4)
+            # 3. Without the extension it opens nothing: there is no Node outside the container.
+            $env:DAW_VSCODE_EXTENSIONS_DIR=$fakeEmptyExtDir
+            $codeStarts.Clear()
+            Throws { & $dawPath -Action code-frontend -Distribution linux -ProjectPath /home/ad/.daw -LinuxUser ad } 'daw-start-frontend'
+            Assert ($codeStarts.Count -eq 0) ($codeStarts|ConvertTo-Json -Depth 4)
         }finally{
             foreach($k in $saved.Keys){
                 if($null -eq $saved[$k]){Remove-Item "env:$k" -ErrorAction SilentlyContinue}else{Set-Item "env:$k" $saved[$k]}

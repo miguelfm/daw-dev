@@ -19,6 +19,7 @@ daw-start       # Só PHP e Apache
 daw-start-all   # Inclúe MariaDB e phpMyAdmin
 daw-stop        # Conserva os teus ficheiros e a BD
 daw-code        # Abre ~/html directamente no Dev Container de VS Code (-Wsl para WSL, -Local para Windows)
+daw-code-frontend    # Abre ~/angular directamente no Dev Container de Angular
 daw-web-root -Open   # Abre a raíz web no Explorador de ficheiros
 daw-wsl-shell   # Abre a distribución linux no teu cartafol persoal (html, data e angular)
 daw-shell   # Abre o contedor de Apache e PHP

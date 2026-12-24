@@ -746,6 +746,45 @@ elif step == 'fail':
         first.wait()
 
 
+def test_container_state(base):
+    """container-state says when Dev Containers must not reuse the container of a service."""
+    project = base / 'proj'
+    project.mkdir()
+    bin_dir = base / 'bin'
+    write_stub(bin_dir / 'docker', '''import json, os, sys
+args = sys.argv[1:]
+state = json.loads(os.environ['DAW_STATE'])
+service = os.environ['DAW_SERVICE']
+if args[0] == 'compose' and 'ps' in args:
+    print('abc' if args[-1] == service and state else '')
+elif args[0] == 'compose':
+    print(json.dumps({'services': {service: {'image': 'daw-base'}}}))
+elif args[0] == 'inspect':
+    labels = {'devcontainer.local_folder': '/x'} if state['dev'] else {}
+    print(json.dumps([{'Id': 'abcdef0123456789', 'Created': '2026-12-24T08:00:00.000000000Z', 'Image': 'sha256:used', 'Mounts': [],
+                       'State': {'Running': state['running'], 'StartedAt': '2026-12-24T08:00:01.000000000Z'}, 'Config': {'Labels': labels}}]))
+else:
+    layers = {'daw-base': state['base'], 'sha256:used': state['used']}[args[-1]]
+    if layers is None:
+        sys.exit('Error response from daemon: No such image')
+    print(json.dumps([{'RootFS': {'Layers': layers}}]))
+''')
+    current = {'dev': True, 'running': False, 'base': ['a'], 'used': ['a', 'uid']}
+    cases = (
+        ('no container', None, '- none - -'),
+        ('a Compose container', dict(current, dev=False, running=True), 'abcdef012345 compose running -'),
+        ('a current Dev Container', current, 'abcdef012345 devcontainer stopped -'),
+        ('a newer base image', dict(current, base=['b']), 'abcdef012345 devcontainer stopped hai unha imaxe nova daw-base'),
+        ('an image that was removed', dict(current, used=None), 'abcdef012345 devcontainer stopped a súa imaxe xa non está no equipo'),
+        ('a base image not downloaded yet', dict(current, base=None), 'abcdef012345 devcontainer stopped -'),
+    )
+    for service in ('backend', 'frontend'):
+        for name, state, expected in cases:
+            env = dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}', DAW_STATE=json.dumps(state), DAW_SERVICE=service)
+            r = run('python3', str(repo / 'scripts/daw_helpers.py'), 'container-state', service, str(project), env=env)
+            check(f'container-state {service}: {name}', r.stdout.strip() == expected, (r.stdout, r.stderr))
+
+
 def test_restart_backend(base):
     """restart-backend recreates a running backend even if docker compose writes the list slowly."""
     proj = base / 'restart-proj'
@@ -1172,12 +1211,14 @@ def test_prune_vscode_stale(base):
     live_daw.mkdir()
     dead_html = base / 'deleted-daw-html'
     dead_daw = base / 'deleted-daw-proj'
+    dead_angular = base / 'deleted-daw-angular'
     dead_other = base / 'deleted-other-proj'
     live_local = base / 'live-local-proj'
     live_local.mkdir()
 
     dead_html_uri, dead_html_auth = dc_uri(dead_html, '/home/ad/html')
     dead_daw_uri, dead_daw_auth = dc_uri(dead_daw, '/home/ad/daw/U3')
+    dead_angular_uri, dead_angular_auth = dc_uri(dead_angular, '/home/node/proxectos/primeira-app')
     live_daw_uri, live_daw_auth = dc_uri(live_daw, '/home/ad/html')
     dead_other_uri, dead_other_auth = dc_uri(dead_other, '/workspaces/other')
 
@@ -1195,6 +1236,7 @@ def test_prune_vscode_stale(base):
             'lastActiveWindow': {'folder': dead_html_uri, 'remoteAuthority': dead_html_auth},
             'openedWindows': [
                 {'folder': dead_daw_uri, 'remoteAuthority': dead_daw_auth},
+                {'folder': dead_angular_uri, 'remoteAuthority': dead_angular_auth},
                 {'folder': live_daw_uri, 'remoteAuthority': live_daw_auth},
                 {'folder': dead_other_uri, 'remoteAuthority': dead_other_auth},
             ],
@@ -1379,6 +1421,42 @@ print(json.dumps({{'services': {{'backend': {{'volumes': [
     check('daw-code --local opens local folder even when Dev Containers extension is installed',
           r_local.stderr == '' and '--folder-uri' not in local_args and str(expected_workspace) in local_args,
           (r_local.stderr, local_args))
+
+    # 7. daw-code-frontend (alias daw-code-angular) opens the Angular projects in their own Dev Container
+    angular = proj / 'angular'
+    angular_uri = run('python3', str(helper), 'devcontainer-uri', str(angular)).stdout.strip()
+    alias = base / 'daw-code-angular'
+    alias.symlink_to(daw)
+    for command in (['bash', daw, 'code-frontend'], ['bash', daw, 'code-angular'], [str(alias)]):
+        r_ng = run(*command, env=env)
+        ng_args = code_log.read_text(encoding='utf-8').splitlines()
+        # Without --profile: VS Code would create a missing one empty, without Dev Containers.
+        check(f'{pathlib.Path(command[-1]).name} opens the Angular Dev Container, without an empty VS Code profile',
+              r_ng.stderr == '' and ng_args == ['--new-window', '--folder-uri', angular_uri]
+              and angular_uri.endswith('/home/node/proxectos'), (r_ng.stderr, ng_args, angular_uri))
+    run('bash', daw, 'code-frontend', '--local', env=env)
+    ng_args = code_log.read_text(encoding='utf-8').splitlines()
+    check('daw-code-frontend --local opens the Angular folder without the container',
+          ng_args[:-1] == ['--new-window'] and os.path.realpath(ng_args[-1]) == os.path.realpath(angular), ng_args)
+
+    aula = base / 'aula-code'
+    copy_repo(aula / '.daw')
+    shutil.copytree(repo / 'windows/classroom/overlay/angular', aula / 'angular')
+    aula_uri = run('python3', str(helper), 'devcontainer-uri', str(aula / 'angular')).stdout.strip()
+    run('bash', str(aula / '.daw/scripts/daw.sh'), 'code-frontend', env=env)
+    ng_args = code_log.read_text(encoding='utf-8').splitlines()
+    check('daw-code-frontend opens ~/angular when the environment is ~/.daw',
+          ng_args == ['--new-window', '--folder-uri', aula_uri] and aula_uri.endswith('/home/node/proxectos'), (ng_args, aula_uri))
+
+    # There is no Node outside the container: it never opens the folder on its own, as daw-code does.
+    code_log.unlink()
+    r_noext = run('bash', daw, 'code-frontend', env=dict(env, DAW_VSCODE_EXTENSIONS_DIR=str(base / 'no-extensions')), check_rc=False)
+    check('daw-code-frontend without the Dev Containers extension fails and offers SSH',
+          r_noext.returncode == 1 and 'ms-vscode-remote.remote-containers' in r_noext.stderr
+          and 'daw-start-frontend' in r_noext.stderr and not code_log.exists(), (r_noext.returncode, r_noext.stderr))
+    r_service = run('bash', daw, 'prepare-devcontainer', 'db', env=env, check_rc=False)
+    check('prepare-devcontainer rejects a service without a Dev Container',
+          r_service.returncode == 2 and 'db' in r_service.stderr, (r_service.returncode, r_service.stderr))
 
 
 def run_one(name):

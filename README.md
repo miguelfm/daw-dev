@@ -202,7 +202,7 @@ o [acceso desde PowerShell ou CMD](docs/windows11-contedores.md#consola-do-backe
 ### Atallos daw para a terminal
 
 En Linux e macOS podes instalar os lanzadores para Bash, Zsh e Fish desde a raíz do proxecto
-(require Bash, Python 3 e, para Angular, o cliente OpenSSH):
+(require Bash, Python 3 e, para Angular por SSH, o cliente OpenSSH):
 
 ```bash
 bash scripts/install-daw-commands.sh
@@ -220,6 +220,8 @@ como alternativa, descarga a última release de `daw-doc` verificando `SHA256SUM
 `daw-code` abre directamente o Dev Container no perfil `DWCS - PHP` de VS Code (usando a raíz
 web se ten o seu propio `.devcontainer`, como `~/html` na aula ou cun `WWW_DIR` fóra do proxecto,
 ou o proxecto); acepta `--local` para abrir o cartafol local sen contedor e `--container` como alias.
+`daw-code-frontend` fai o mesmo cos proxectos de Angular, no contedor `frontend` e sen SSH; ábreos co perfil
+de VS Code que teñas asociado ao cartafol, ou co predeterminado.
 Se xa tes un publicador persoal `daw-publicar`, o instalador consérvao.
 
 Estes atallos permiten controlar a contorna desde calquera cartafol. Escolle o bloque correspondente
@@ -234,7 +236,7 @@ terminal para cargar os nomes actualizados.
 | `daw-start` | Arranca só o backend (`backend-c`), sen iniciar a base de datos nin phpMyAdmin. |
 | `daw-start-all` | Arranca `backend`, `db` e `db-admin`, como `docker compose up -d`. |
 | `daw-start-db` | Arranca a base de datos e o backend. |
-| `daw-start-frontend` | Arranca Angular e prepara a conexión `dwcc-angular` para VS Code. |
+| `daw-start-frontend` | Arranca Angular e prepara a conexión SSH `dwcc-angular`. Con `daw-code-frontend` non fai falta. |
 | `daw-start-doc` | Arranca a documentación sen conexión do proxecto [daw-doc](https://github.com/miguelfm/daw-doc): manual de PHP en <http://localhost:8080/>, a referencia de HTML, HTTP e CSS de MDN en <http://localhost:5042/> e Laravel en <http://localhost:8088/>. |
 | `daw-stop` | Para todos os contedores da contorna, tamén Angular e a documentación, e conserva os contedores e os datos. |
 | `daw-stop-all` | Fai o mesmo ca `daw-stop`. |
@@ -246,6 +248,7 @@ terminal para cargar os nomes actualizados.
 | `daw-wsl-shell` | Desde Windows, abre `linux` no cartafol persoal na aula ou Debian no cartafol do proxecto nunha instalación manual. |
 | `daw-web-root` | Amosa a ruta nativa en Linux e macOS. En Windows con WSL amosa a ruta do Explorador seguida da de Debian. |
 | `daw-code` | Abre directamente o Dev Container do backend en VS Code (`~/html` na aula). Acepta `-Wsl` e `-Local` en Windows, ou `--local` en Linux/macOS (`-Container`/`--container` é alias). |
+| `daw-code-frontend` | Abre os proxectos de Angular en VS Code, no Dev Container do frontend. Ten as mesmas opcións ca `daw-code`; `daw-code-angular` é alias. |
 | `daw-help` | Mostra os comandos dispoñibles. |
 
 `daw-start` usa [`--no-deps`](https://docs.docker.com/reference/cli/docker/compose/up/) porque `backend` ten
@@ -472,6 +475,23 @@ das súas etiquetas, así que vale igual coas dúas disposicións. Retirar o con
 `www/`, o volume da base de datos e os demais volumes. Pérdese só o que gardases dentro do
 contedor fóra das montaxes.
 
+### O Dev Container de Angular
+
+Os proxectos de Angular (`angular/` ou, na aula, `~/angular`) teñen o seu, en `angular/.devcontainer/`:
+`daw-code-frontend` ábreo no contedor `frontend`, co usuario `node`. Entra por Docker, así que non
+precisa SSH, chaves nin o porto 2222, e segue as regras da táboa anterior, con `daw-start-frontend` no canto de
+`daw-start`. Hai dúas diferenzas:
+
+- **`daw-start-frontend` co Dev Container aberto** remata cun erro e non o toca: arrancar o servidor SSH
+  pecharía a xanela de VS Code.
+- **O porto 4200** reenvíao VS Code, e só mentres a xanela está aberta. VS Code chega aos portos do contedor
+  por IPv4, e `ng serve` escoitaría só en IPv6: `NODE_OPTIONS=--dns-result-order=ipv4first`, en
+  `compose.devcontainer.yaml`, fai que funcionen `npm start` e `F5` sen `--host` nin cambios nos proxectos.
+
+Ao pechar unha das dúas xanelas, VS Code para só o seu contedor.
+
+### Outras notas
+
 **F1 → Dev Containers: Rebuild Container** segue dispoñible para forzar un contedor novo. Se aparece `unable to find user ad`, comproba que a imaxe usada inclúe ese usuario antes de reconstruír. O perfil de terminal de Linux detecta se xa está dentro do contedor e abre Bash directamente.
 
 - **En Linux (Arch Linux, Debian, Ubuntu...):**
@@ -520,7 +540,7 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
 │       ├── healthcheck.sh    # comproba MariaDB e actualiza as contas de volumes anteriores
 │       └── init/             # scripts .sql iniciais
 ├── www/                      # ← O TEU CÓDIGO (DocumentRoot; carpetas locais como dwcs/ ignoradas en git)
-├── angular/                  # proxectos de Angular (ignorados en git)
+├── angular/                  # proxectos de Angular (ignorados en git) e o seu Dev Container
 ├── scripts/                  # comandos daw-* (daw.sh, daw_helpers.py), daw-laravel-new, instaladores e check.sh
 ├── docs/                     # guías de uso, de Windows e WSL2, da aula e de arquitectura
 ├── windows/                  # comandos daw-* de Windows e instalación de WSL2
@@ -529,7 +549,7 @@ Primeiro executa `./scripts/check.sh`: indica que parte falla e, en moitos casos
 ├── tests/                    # probas dos scripts (./tests/run.sh)
 ├── .github/workflows/        # ci.yml: imaxes e a súa publicación en ghcr.io; classroom.yml e macos.yml: probas dos scripts
 ├── .vscode/                  # launch.json (Xdebug) e extensións recomendadas
-└── .devcontainer/            # configuración opcional de Dev Container
+└── .devcontainer/            # Dev Container de PHP (o de Angular, en angular/.devcontainer/)
 ```
 
 ---

@@ -1,0 +1,19 @@
+# Só se usa co Dev Container de Angular. As rutas relativas son respecto a ~/.daw.
+services:
+  frontend:
+    # Dev Containers reutiliza a imaxe construída ou descargada previamente.
+    build: !reset null
+    # VS Code entra por Docker: non fai falta o servidor SSH que arranca a imaxe.
+    # init atende a orde de parar, que sleep ignora.
+    command: sleep infinity
+    init: true
+    healthcheck: !reset null
+    # O 4200 reenvíao VS Code (forwardPorts de devcontainer.json), que conecta por IPv4. Sen
+    # isto, ng serve e npm start escoitarían só en IPv6 e o navegador non chegaría á aplicación.
+    ports: !reset []
+    environment:
+      NODE_OPTIONS: --dns-result-order=ipv4first
+    # As mesmas de compose.yaml, sen as chaves de SSH
+    volumes: !override
+      - angular_home:/home/node
+      - ../angular:/home/node/proxectos

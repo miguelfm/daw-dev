@@ -65,6 +65,8 @@ with tempfile.TemporaryDirectory(prefix='daw-overlay-') as tmp:
         project.mkdir(parents=True); (project.parent / 'html/.devcontainer').mkdir(parents=True)
         (project / 'compose.yaml').write_text('services: {}\n')
         (project.parent / 'html/work.php').write_text('student work')
+        (project.parent / 'angular/primeira-app').mkdir(parents=True)
+        (project.parent / 'angular/primeira-app/package.json').write_text('student app')
         shutil.copy(repo / '.devcontainer/devcontainer.json', project.parent / 'html/.devcontainer/devcontainer.json')
         return root, src, project
 
@@ -76,7 +78,8 @@ with tempfile.TemporaryDirectory(prefix='daw-overlay-') as tmp:
         out = []
         for p in sorted(x for x in src.rglob('*') if x.is_file()):
             rel = str(p.relative_to(src))
-            out += [rel, digest(p), 'CreateOnly' if rel.startswith(('data/', 'angular/')) else 'Replace']
+            own = rel.startswith(('data/', 'angular/')) and not rel.startswith('angular/.devcontainer/')
+            out += [rel, digest(p), 'CreateOnly' if own else 'Replace']
         return out
 
     def run(root, src, project, args=None, fail='', path=None, image='', archive=('-', '-'), previous=''):
@@ -103,6 +106,9 @@ with tempfile.TemporaryDirectory(prefix='daw-overlay-') as tmp:
     saved = project / '.daw-backup' / backups(project)[0] / 'html/.devcontainer/devcontainer.json'
     assert saved.read_bytes() == (repo / '.devcontainer/devcontainer.json').read_bytes()
     assert (project.parent / 'html/work.php').read_text() == 'student work'
+    # The definition of the Angular Dev Container is updated; the projects next to it are not touched.
+    assert lines['angular/.devcontainer/devcontainer.json'] == lines['angular/.devcontainer/compose.devcontainer.yaml'] == 'creado', r.stdout
+    assert (project.parent / 'angular/primeira-app/package.json').read_text() == 'student app'
     assert calls[0][:4] == ['compose', '--project-directory', str(project), '-f'] and calls[-1] == ['compose', 'config', '--quiet'], calls
     count += 1; print('PASS copies, keeps a backup of replaced files and validates Compose before and after')
 

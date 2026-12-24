@@ -122,7 +122,7 @@ docker save ghcr.io/miguelfm/daw-php:8.6 | gzip > daw-php.tar.gz
 `daw-angular.tar.gz` e `daw-doc-*.tar.gz` fronte ao selo gardado en
 `~/.daw/.daw-image-*.sha256`. Cando cambia o SHA-256 no paquete, cada conta
 recarga automaticamente a nova imaxe sen Internet a seguinte vez que executa
-`daw-start-frontend` ou `daw-start-doc`.
+`daw-code-frontend`, `daw-start-frontend` ou `daw-start-doc`.
 
 ```powershell
 # A) Documentación sen conexión (descarga e verifica a última release de daw-doc):

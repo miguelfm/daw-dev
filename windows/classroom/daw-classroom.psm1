@@ -1195,7 +1195,8 @@ function New-DawProjectStage {
         New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force|Out-Null
         Copy-Item -LiteralPath $file.FullName -Destination $target -Force
         # Data folders only receive new files; the student's own files are never replaced.
-        $mode=if($relative -match '^(data|angular)/'){'CreateOnly'}else{'Replace'}
+        # angular/.devcontainer is not theirs: it is the definition of the Angular Dev Container.
+        $mode=if($relative -match '^(data|angular)/(?!\.devcontainer/)'){'CreateOnly'}else{'Replace'}
         $entries+=[pscustomobject]@{Path=$relative;Sha256=(Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash;Mode=$mode}
     }
     if(-not $entries.Count){throw 'O proxecto non ten ficheiros que copiar.'}

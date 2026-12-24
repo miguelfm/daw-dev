@@ -468,12 +468,12 @@ despois da activación.
 ### Imaxes Docker adicionais: Angular (DWCC)
 
 O servizo `frontend` de `compose.yaml` (perfil `frontend`, contedor `frontend-c`) é o de DWCC-Angular: Node.js
-26, Angular CLI 22 e SSH en `127.0.0.1:2222`, cos proxectos en
-`~/angular`. O seu uso está na
+26 e Angular CLI 22, cos proxectos en `~/angular`. Ábrese de dúas maneiras: `daw-code-frontend`, como Dev
+Container, ou `daw-start-frontend`, por SSH en `127.0.0.1:2222`. O seu uso está na
 [guía de Angular para o alumnado](guia-angular-alumnado.md). A imaxe
 `ghcr.io/miguelfm/daw-angular:22` (antes `dwcc-angular:22`) publícaa a CI; o paquete leva unha
-copia para cargala sen Internet. Un paquete anterior trae `dwcc-angular.tar.gz`: `daw-start-frontend`
-cárgao igual e `scripts/daw.sh` pasa a imaxe ao nome novo.
+copia para cargala sen Internet. Un paquete anterior trae `dwcc-angular.tar.gz`: as dúas ordes
+cárgano igual e `scripts/daw.sh` pasa a imaxe ao nome novo.
 
 ```powershell
 # No Linux do profesor: docker save ghcr.io/miguelfm/daw-angular:22 | gzip > daw-angular.tar.gz
@@ -481,8 +481,8 @@ cárgao igual e `scripts/daw.sh` pasa a imaxe ao nome novo.
 ```
 
 O manifesto garda a imaxe en `Images`, co seu SHA256; `Assert-DawPackage` compróbaa e
-`CopyPackage` cópiaa. `daw-start-frontend` cárgaa con `docker load` a primeira vez en cada
-conta, se aínda non a ten. `daw-stop` e `daw-logs` inclúen o perfil `frontend`: sen el,
+`CopyPackage` cópiaa. `daw-code-frontend` e `daw-start-frontend` cárgana con `docker load` a primeira vez
+en cada conta, se aínda non a ten. `daw-stop` e `daw-logs` inclúen o perfil `frontend`: sen el,
 Compose non para os servizos dun perfil.
 
 ### VS Code Server sen Internet
@@ -538,7 +538,11 @@ ao abrir o contedor e, sen máis, pérdense cando o contedor se volve crear. Na 
 - `compose.override.yaml` monta ese volume en `/home/ad/.vscode-server/extensions` do contedor
   web, así que o Dev Container as atopa xa instaladas e consérvaas aínda que se volva crear.
 
-`-Verify` comproba que están nos dous sitios. A imaxe web crea ese directorio a nome de `ad`;
+A do Dev Container de Angular (`angular.ng-template`) non vai no paquete: VS Code descárgaa do
+Marketplace a primeira vez e queda no volume `angular_home`. Se falla, todo o demais funciona igual,
+sen a axuda do editor nos modelos.
+
+`-Verify` comproba que as de PHP están nos dous sitios. A imaxe web crea ese directorio a nome de `ad`;
 a activación axusta tamén o propietario do volume. Cunha imaxe anterior ao 26-11-2026, Docker
 crea `/home/ad/.vscode-server` como `root` para montar o volume, e VS Code non podería instalar
 o servidor (`mkdir: cannot create directory '/home/ad/.vscode-server/bin': Permission denied`).
@@ -632,6 +636,7 @@ Abre unha terminal nova despois da primeira instalación:
 | `daw-status` | Lista tamén contedores parados |
 | `daw-code` | Abre `~/html` directamente no Dev Container de PHP (`-Container` é alias) |
 | `daw-code -Wsl` | Abre `~/html` en VS Code conectado a WSL sen Dev Container |
+| `daw-code-frontend` | Abre `~/angular` directamente no Dev Container de Angular, sen SSH |
 | `daw-web-root -Open` | Abre a raíz web no Explorador. `daw-web-root` amosa as rutas de Windows e de WSL. |
 | `daw-wsl-shell` | Abre `linux` no cartafol persoal, tamén con Docker parado |
 | `daw-shell` | Abre a terminal do contedor de Apache e PHP |

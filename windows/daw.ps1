@@ -314,6 +314,12 @@ function Show-DawOtherWslWarning([string]$CurrentDistribution) {
     }
 }
 
+function Wait-DawDocker {
+    # systemd pode estar rematando o arranque de Docker cando WSL acaba de abrir.
+    & wsl.exe @wslArgs --exec bash -c 'for i in {1..30}; do docker info >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1'
+    if ($LASTEXITCODE -ne 0) { throw 'Docker did not start in WSL. Ask the teacher to check the Docker service.' }
+}
+
 # Repón os lanzadores daw-* que falten e o PATH, sen tocar os existentes: unha instalación
 # anterior recibe así as ordes novas (como daw-activate) ao usar calquera delas.
 $launcherInstaller = Join-Path $PSScriptRoot 'install-daw-commands.ps1'
@@ -329,7 +335,7 @@ $dawAction = $null
 switch ($Action.ToLowerInvariant()) {
     { $_ -in 'help', '--help' } {
         Write-Output 'Usage: daw-start | daw-start-all | daw-start-db | daw-start-frontend | daw-start-doc'
-        Write-Output '       daw-stop | daw-stop-all | daw-stop-doc | daw-status | daw-logs | daw-code'
+        Write-Output '       daw-stop | daw-stop-all | daw-stop-doc | daw-status | daw-logs | daw-code | daw-code-frontend'
         Write-Output '       daw-shell | daw-wsl-shell | daw-laravel-new | daw-web-root [-Open] | daw-activate | daw-help'
         Write-Output '  daw-activate: install or update the classroom setup from its deployed package.'
         Write-Output '                -Reinstall replaces a distribution from another package and deletes all its files.'
@@ -352,6 +358,9 @@ switch ($Action.ToLowerInvariant()) {
         Write-Output '  daw-code: open the project directly in its PHP Dev Container (-Container is an alias).'
         Write-Output '  daw-code -Wsl: open the project in VS Code via Remote - WSL without the Dev Container.'
         Write-Output '  daw-code -Local: edit in Windows without VS Code Server or Dev Container.'
+        Write-Output '  daw-code-frontend: open the Angular projects directly in their Dev Container, without SSH.'
+        Write-Output '                     Also accepts -Wsl and -Local.'
+        Write-Output '  daw-code-angular: alias for daw-code-frontend.'
         Write-Output '  daw-web-root: show the Windows and WSL paths to the Apache web root.'
         Write-Output '                Add -Open to open the Windows path in File Explorer.'
         Write-Output '  daw-www: show only the Windows path (also accepts -Open).'
@@ -367,7 +376,10 @@ switch ($Action.ToLowerInvariant()) {
         & $activator -Distribution $Distribution -Reinstall:$Reinstall -SkipVSCode:$SkipVSCode -NoPause
         exit $LASTEXITCODE
     }
-    'code' {
+    { $_ -in 'code', 'code-frontend', 'code-angular' } {
+        # daw-code abre o código web no backend; daw-code-frontend, os proxectos de Angular no frontend.
+        $codeFrontend = $_ -ne 'code'
+        $codeService = if ($codeFrontend) { 'frontend' } else { 'backend' }
         if (($Local -and $Container) -or ($Local -and $Wsl) -or ($Wsl -and $Container)) {
             throw 'Choose only one of -Container, -Wsl or -Local.'
         }
@@ -386,28 +398,36 @@ switch ($Action.ToLowerInvariant()) {
         $targetPath = $ProjectPath
         $workspacePath = $ProjectPath
         $useWslRemote = $ProjectPath.StartsWith('/') -and -not $Local
-        $explicitContainer = $Container
+        # Fóra do contedor non hai Node nin Angular CLI: sen el, daw-code-frontend non abre outra cousa.
+        $explicitContainer = $Container -or $codeFrontend
+        $extensionError = if ($codeFrontend) {
+            'The Dev Containers extension is required for daw-code-frontend. Without it, connect by SSH: daw-start-frontend.'
+        } else { 'The Dev Containers extension is required for daw-code -Container.' }
         $openContainer = -not $Local -and -not $Wsl
         $extensions = if ($env:DAW_VSCODE_EXTENSIONS_DIR) { $env:DAW_VSCODE_EXTENSIONS_DIR } else { Join-Path $env:USERPROFILE '.vscode\extensions' }
         if ($ProjectPath.StartsWith('/')) {
             & wsl.exe @wslArgs --exec test -d $ProjectPath
             if ($LASTEXITCODE -ne 0) { throw "The project directory is unavailable in ${Distribution}:$ProjectPath" }
             # Na aula, a contorna está en ~/.daw e o espazo de traballo de VS Code é o código web,
-            # ~/html, coa súa configuración (.vscode e .devcontainer).
-            if ($ProjectPath.TrimEnd('/') -match '^(.*)/\.daw$') {
+            # ~/html, coa súa configuración (.vscode e .devcontainer); o de Angular, ~/angular.
+            if ($codeFrontend) {
+                $workspacePath = ($ProjectPath.TrimEnd('/') -replace '/\.daw$', '') + '/angular'
+            } elseif ($ProjectPath.TrimEnd('/') -match '^(.*)/\.daw$') {
                 $html = $Matches[1] + '/html'
                 & wsl.exe @wslArgs --exec test -d "$html/.devcontainer"
                 if ($LASTEXITCODE -eq 0) { $workspacePath = $html }
             }
             if ($workspacePath.Length -gt 1) { $workspacePath = $workspacePath.TrimEnd('/') }
             $targetPath = "\\wsl.localhost\$Distribution" + ($workspacePath -replace '/', '\')
+        } elseif ($codeFrontend) {
+            $targetPath = Join-Path $ProjectPath 'angular'
         }
         if ($openContainer) {
             if ($useWslRemote) {
                 $extension = Get-ChildItem -LiteralPath $extensions -Directory -Filter 'ms-vscode-remote.remote-containers-*' -ErrorAction SilentlyContinue |
                     Select-Object -First 1
                 if (-not $extension) {
-                    if ($explicitContainer) { throw 'The Dev Containers extension is required for daw-code -Container.' }
+                    if ($explicitContainer) { throw $extensionError }
                     Write-Warning 'Dev Containers extension not found; opening in WSL instead. Use -Wsl to skip this check.'
                     $openContainer = $false
                 } else {
@@ -419,10 +439,14 @@ switch ($Action.ToLowerInvariant()) {
                     } else {
                         Initialize-DawCodeCache $codeExe -ForContainer
                         Show-DawOtherWslWarning $Distribution
+                        if ($codeFrontend) {
+                            Wait-DawDocker
+                            Sync-DawPackageImage -ImageNames $angularImages -ArchivePath $angularArchive -StampName 'angular' -Label 'the Angular image'
+                        }
                         # Tamén o fai initializeCommand, pero desde Windows pode non chegar a WSL: retira o
-                        # contedor web que non teña a definición actual do Dev Container, que o reutilizaría.
-                        & wsl.exe @wslArgs --cd $ProjectPath --exec bash scripts/daw.sh prepare-devcontainer
-                        if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not check the web container before opening the Dev Container.' }
+                        # contedor que non teña a definición actual do Dev Container, que o reutilizaría.
+                        & wsl.exe @wslArgs --cd $ProjectPath --exec bash scripts/daw.sh prepare-devcontainer $codeService
+                        if ($LASTEXITCODE -ne 0) { Write-Warning "Could not check the $codeService container before opening the Dev Container." }
                         $rawConfig = & wsl.exe @wslArgs --exec cat "$workspacePath/.devcontainer/devcontainer.json"
                         $containerFolder = $workspacePath
                         if ($LASTEXITCODE -eq 0) {
@@ -447,7 +471,7 @@ switch ($Action.ToLowerInvariant()) {
                     Select-Object -First 1
                 if (-not $cliExtension -or -not (Test-Path -LiteralPath $devConfig -PathType Leaf)) {
                     if ($explicitContainer) {
-                        if (-not $cliExtension) { throw 'The Dev Containers extension is required for daw-code -Container.' }
+                        if (-not $cliExtension) { throw $extensionError }
                         throw "devcontainer.json was not found in $targetPath\.devcontainer"
                     }
                     Write-Warning 'Dev Containers extension or configuration not found; opening locally instead. Use -Local to skip this check.'
@@ -455,9 +479,9 @@ switch ($Action.ToLowerInvariant()) {
                 } else {
                     $devContainer = Get-DawDevContainerCommand $codeExe $codeCmd
                     # Tamén o fai initializeCommand, pero desde Windows pode non chegar a WSL: retira o
-                    # contedor web que non teña a definición actual do Dev Container, que o reutilizaría.
-                    & wsl.exe @wslArgs --cd $ProjectPath --exec bash scripts/daw.sh prepare-devcontainer
-                    if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not check the web container before opening the Dev Container.' }
+                    # contedor que non teña a definición actual do Dev Container, que o reutilizaría.
+                    & wsl.exe @wslArgs --cd $ProjectPath --exec bash scripts/daw.sh prepare-devcontainer $codeService
+                    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not check the $codeService container before opening the Dev Container." }
                     & $devContainer open $targetPath --disable-telemetry
                     exit $LASTEXITCODE
                 }
@@ -495,12 +519,8 @@ if ($ProjectPath.StartsWith('/')) {
 } elseif (!(Test-Path -LiteralPath (Join-Path $ProjectPath 'compose.yaml'))) {
     throw "compose.yaml was not found in $ProjectPath"
 }
-# systemd pode estar rematando o arranque de Docker cando WSL acaba de abrir.
 $skipDockerWait = $dawAction -eq 'laravel-new' -and ($extraArgs.Count -eq 0 -or ($extraArgs.Count -eq 1 -and $extraArgs[0] -in @('-h', '--help')))
-if (-not $skipDockerWait) {
-    & wsl.exe @wslArgs --exec bash -c 'for i in {1..30}; do docker info >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1'
-    if ($LASTEXITCODE -ne 0) { throw 'Docker did not start in WSL. Ask the teacher to check the Docker service.' }
-}
+if (-not $skipDockerWait) { Wait-DawDocker }
 if ($Action -in 'web-root', 'www') {
     $previousEncoding = [Console]::OutputEncoding
     try {

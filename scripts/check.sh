@@ -82,10 +82,12 @@ seccion "Arranque"
 bash scripts/daw.sh remove-old-services
 # Un Dev Container aberto compróbase tal como está: Compose recrearía backend-c coa
 # definición de daw-start e VS Code quedaría en «Cannot reconnect».
+en_devcontainer() {
+    [[ -n $1 && -n $(docker inspect -f '{{index .Config.Labels "devcontainer.local_folder"}}' "$1" 2>/dev/null) ]]
+}
 SERVIZOS=()
 DEVCONTAINER=
-id=$(docker compose ps -q --status running backend 2>/dev/null)
-if [[ -n $id && -n $(docker inspect -f '{{index .Config.Labels "devcontainer.local_folder"}}' "$id" 2>/dev/null) ]]; then
+if en_devcontainer "$(docker compose ps -q --status running backend 2>/dev/null)"; then
     DEVCONTAINER=1 SERVIZOS=(db db-admin)
     aviso "backend-c está aberto en Dev Containers: compróbase sen recrealo${BUILD[*]:+, e sen --build}"
     BUILD=()
@@ -252,7 +254,16 @@ fi
 
 if [[ $CHECK_FRONTEND -eq 1 ]]; then
     seccion "Frontend (Angular)"
-    if bash scripts/daw.sh start-frontend > "$LOG" 2>&1; then
+    versions='printf "Node %s · Angular CLI %s\n" "$(node -v)" "$(ng version 2>/dev/null | sed -n "s/.*Angular CLI[[:space:]]*:[[:space:]]*//p" | head -n 1)"'
+    fe_id=$(docker compose --profile frontend ps -q --status running frontend 2>/dev/null)
+    if en_devcontainer "$fe_id"; then
+        aviso "frontend-c está aberto en Dev Containers, sen SSH: compróbase sen recrealo"
+        if fe_out=$(docker exec -u node "$fe_id" sh -c "$versions" 2>"$LOG"); then
+            ok "frontend-c (${fe_out})"
+        else
+            fallo "frontend-c non executa Node ou Angular CLI:"; tail -10 "$LOG"
+        fi
+    elif bash scripts/daw.sh start-frontend > "$LOG" 2>&1; then
         ok "daw-start-frontend"
         fe_id=$(docker compose --profile frontend ps -q frontend 2>/dev/null)
         fe_health=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$fe_id" 2>/dev/null)
@@ -263,7 +274,7 @@ if [[ $CHECK_FRONTEND -eq 1 ]]; then
         fi
         if command -v ssh >/dev/null 2>&1; then
             if ssh_out=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 dwcc-angular \
-                'printf "Node %s · Angular CLI %s\n" "$(node -v)" "$(ng version 2>/dev/null | sed -n "s/.*Angular CLI[[:space:]]*:[[:space:]]*//p" | head -n 1)"' 2>"$LOG"); then
+                "$versions" 2>"$LOG"); then
                 ok "SSH dwcc-angular (${ssh_out})"
             else
                 fallo "SSH dwcc-angular fallou:"; tail -10 "$LOG"

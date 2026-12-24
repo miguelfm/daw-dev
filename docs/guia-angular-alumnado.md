@@ -2,8 +2,8 @@
 
 O contedor `frontend` de DAW Dev trae Node.js 26, npm e Angular CLI 22.
 Funciona tanto nos equipos da aula (en Windows con WSL2, distribución `linux`)
-como nun equipo persoal con **Linux** ou **Windows 11**. Entras nel desde
-Visual Studio Code por SSH, coa conexión `dwcc-angular`, e dentro do contedor os
+como nun equipo persoal con **Linux** ou **Windows 11**. A orde
+`daw-code-frontend` abre Visual Studio Code dentro do contedor, onde os
 proxectos están sempre en `/home/node/proxectos`.
 
 ## Antes da primeira vez
@@ -12,41 +12,27 @@ proxectos están sempre en `/home/node/proxectos`.
    - **Na aula (Windows).** No menú Inicio, escolle **DAW Dev → Activar DAW
      Dev**, e abre un terminal novo cando remate.
    - **Na casa (Linux ou Windows 11).** Segue a [guía de DAW Dev](https://github.com/miguelfm/daw-dev/blob/main/docs/guia-daw-dev.md#posta-en-marcha).
-2. Comproba que VS Code ten a extensión **Remote - SSH**
-   (`ms-vscode-remote.remote-ssh`). Nos postos da aula o paquete xa a
+2. Comproba que VS Code ten a extensión **Dev Containers**
+   (`ms-vscode-remote.remote-containers`). Nos postos da aula o paquete xa a
    preinstala ao activar DAW Dev; nun equipo persoal, instálaa desde o panel
    de extensións (`Ctrl+Maiús+X`).
 
-## Arrancar o contedor
+## Abrir Angular en Visual Studio Code
 
 Nun terminal (Bash, Zsh ou Fish en Linux; PowerShell ou CMD en Windows):
 
 ```bash
-daw-start-frontend
+daw-code-frontend
 ```
 
-A primeira vez, a orde prepara o acceso SSH e obtén a imaxe do contedor (desde
-o paquete da aula ou desde GitHub na casa). Esta primeira execución pode tardar
-máis ca as seguintes:
+A orde arranca o contedor e abre nel os teus proxectos. A primeira vez tarda
+máis, porque obtén a imaxe do contedor (desde o paquete da aula ou desde GitHub
+na casa) e VS Code instala nel os seus compoñentes e a extensión de Angular.
+Cando remata, a esquina inferior esquerda indica
+`Dev Container: DAW Dev Angular`.
 
-- crea a chave `dwcc_angular` no directorio `~/.ssh` da túa conta;
-- xestiona o bloque `dwcc-angular` de `~/.ssh/config` e sincroniza a chave
-  pública do contedor en `~/.ssh/known_hosts.d/dwcc-angular` (así non se
-  bloquea a conexión aínda que se reinstale a contorna).
-
-Ao rematar, a orde indica como conectar e o enderezo da aplicación.
-
-## Entrar desde Visual Studio Code
-
-1. Preme `F1`, escribe `Remote-SSH: Connect to Host...` e escolle
-   `dwcc-angular`. Se VS Code pregunta pola plataforma, escolle **Linux**.
-2. VS Code instala os seus compoñentes no contedor (a identidade do servidor
-   xa está sincronizada); cando remata, a esquina inferior esquerda indica
-   `SSH: dwcc-angular`.
-3. Abre o cartafol `/home/node/proxectos` (**File → Open Folder...**) e acepta
-   a confianza no cartafol se a pide.
-4. Abre un terminal (**Terminal → New Terminal**). É o do contedor, co usuario
-   `node`.
+Abre un terminal (**Terminal → New Terminal**). É o do contedor, co usuario
+`node`.
 
 No equipo anfitrión, os mesmos proxectos gárdanse en:
 
@@ -55,48 +41,99 @@ No equipo anfitrión, os mesmos proxectos gárdanse en:
 - **Na casa (Linux ou Windows).** Cartafol `angular/` dentro do repositorio
   `daw-dev`.
 
-## Crear e executar unha aplicación
+## Crear unha aplicación
 
 No terminal de VS Code, en `/home/node/proxectos`:
 
 ```bash
 ng new primeira-app --defaults --skip-git --package-manager=npm
-cd primeira-app
-ng serve --host 0.0.0.0
+code -r primeira-app
 ```
 
-`ng new` descarga as dependencias de Internet. Cando `ng serve` remata de
-compilar, abre `http://localhost:4200/` no teu navegador. Ao gardar un ficheiro
-en VS Code, a páxina actualízase.
+`ng new` descarga as dependencias de Internet. A primeira vez, Angular CLI
+pregunta se queres activar o autocompletado: preme `Intro` para aceptar.
+`code -r` abre o cartafol da aplicación na mesma xanela; tamén podes usar
+**File → Open Folder...**
+
+## Executala e depurala
+
+Co cartafol da aplicación aberto, preme `F5`. VS Code arranca a aplicación con
+`npm start`, agarda a que compile e abre `http://localhost:4200/` en Chrome. Se
+pos un punto de interrupción nun ficheiro `.ts`, a execución para nel. Ao gardar
+un ficheiro, a páxina actualízase.
+
+Para executala sen depurar, usa o terminal e abre ti
+`http://localhost:4200/` no navegador:
+
+```bash
+npm start
+```
 
 ::: note
 
-`--host 0.0.0.0` é necesario: sen el, `ng serve` só atende dentro do contedor e
-o navegador do equipo non chega á aplicación.
+`F5` necesita ter aberto o cartafol da aplicación, non o de todos os proxectos:
+a súa configuración está en `primeira-app/.vscode/`. Se no equipo non hai Google
+Chrome, cambia `"type": "chrome"` por `"type": "msedge"` en
+`.vscode/launch.json` para usar Microsoft Edge.
 
 :::
 
 ## Ao rematar
 
-1. No terminal onde se executa `ng serve`, preme `Ctrl+C`.
-2. Pecha a xanela remota de VS Code.
-3. No terminal do equipo, `daw-stop` para todos os contedores de DAW Dev,
-   tamén o de Angular. Os proxectos consérvanse.
+Pecha a xanela de VS Code: o contedor de Angular párase só aos poucos segundos.
+Os proxectos consérvanse. Se tamén usas PHP ou a base de datos, seguen en marcha
+ata que executes `daw-stop`.
 
-Outro día: `daw-start-frontend`, conecta VS Code a `dwcc-angular`, abre
-`/home/node/proxectos/primeira-app` e executa `ng serve --host 0.0.0.0`.
-`daw-status` amosa se o contedor `frontend-c` está en marcha.
+Outro día, executa `daw-code-frontend` e, no terminal de VS Code,
+`code -r primeira-app`.
+
+## Alternativa: conectar por SSH
+
+O acceso por SSH de antes segue funcionando, por exemplo se non podes usar a
+extensión Dev Containers. Precisa a extensión **Remote - SSH**
+(`ms-vscode-remote.remote-ssh`), que na aula tamén está preinstalada.
+
+1. Nun terminal do equipo, executa `daw-start-frontend`. A primeira vez crea a
+   chave `dwcc_angular` no directorio `~/.ssh` da túa conta e prepara a conexión
+   `dwcc-angular`.
+2. En VS Code, preme `F1`, escribe `Remote-SSH: Connect to Host...` e escolle
+   `dwcc-angular`. Se pregunta pola plataforma, escolle **Linux**.
+3. Cando a esquina inferior esquerda indique `SSH: dwcc-angular`, abre o cartafol
+   `/home/node/proxectos/primeira-app` (**File → Open Folder...**).
+4. No terminal de VS Code, arranca a aplicación e abre
+   `http://localhost:4200/` no navegador:
+
+   ```bash
+   ng serve --host 0.0.0.0
+   ```
+
+Por SSH, `--host 0.0.0.0` é necesario: sen el, `ng serve` só atende dentro do
+contedor e o navegador do equipo non chega á aplicación. Por iso aquí non serve
+`F5`, que usa `npm start`.
+
+Ao rematar, preme `Ctrl+C` no terminal onde se executa `ng serve`, pecha a
+xanela de VS Code e executa `daw-stop` no terminal do equipo.
+
+As dúas maneiras usan o mesmo contedor e os mesmos proxectos, pero non á vez:
+pecha a xanela dunha antes de abrir a outra.
 
 ## Problemas habituais
 
-- **O terminal non recoñece `daw-start-frontend`.** Abre un terminal novo. Na
-  aula (Windows), volve executar **Activar DAW Dev**; en Linux, comproba que
-  `~/.local/bin` está no `PATH` ou executa `./scripts/install-daw-commands.sh`.
-- **VS Code non conecta con `dwcc-angular`.** Comproba con `daw-status` que
-  `frontend-c` está `Up`; se non, executa `daw-start-frontend`.
-- **O navegador non abre `http://localhost:4200/`.** `ng serve` ten que estar
-  en marcha no terminal do contedor, con `--host 0.0.0.0`.
-- **O porto 2222 ou o 4200 xa está ocupado.** Se tamén usas outro contedor
-  DWCC-Angular (por exemplo en Docker Desktop), párao antes ou cambia
+- **O terminal non recoñece `daw-code-frontend`.** Abre un terminal novo. Na
+  aula (Windows), volve executar **Activar DAW Dev**; en Linux, executa
+  `./scripts/install-daw-commands.sh` no repositorio e comproba que
+  `~/.local/bin` está no `PATH`.
+- **VS Code amosa «Cannot reconnect».** O contedor parouse, por exemplo cun
+  `daw-stop`. Pecha a xanela e executa outra vez `daw-code-frontend`.
+- **`F5` non arranca a aplicación.** Comproba que o cartafol aberto é o da
+  aplicación, co seu `package.json` á vista no Explorador.
+- **`http://localhost:4200/` non abre ou amosa outra aplicación.** Comproba que
+  `npm start` segue en marcha. Se outro programa xa usaba o porto 4200, VS Code
+  escolle outro: na vista **Ports** está o enderezo correcto.
+- **`daw-start-frontend` avisa de que `frontend-c` está aberto en Dev
+  Containers.** Pecha a xanela de VS Code do contedor, agarda uns segundos e
+  repite a orde.
+- **Por SSH, o porto 2222 ou o 4200 xa está ocupado.** Se tamén usas outro
+  contedor DWCC-Angular (por exemplo en Docker Desktop), párao antes ou cambia
   `ANGULAR_SSH_PORT` ou `ANGULAR_PORT` no `.env` de DAW Dev (por exemplo,
   `ANGULAR_PORT=127.0.0.1:4201`) e executa de novo `daw-start-frontend`.

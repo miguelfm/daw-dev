@@ -9,6 +9,7 @@ www/*
 !www/info.php
 angular/*
 !angular/README.txt
+!angular/.devcontainer/
 # A chave pública que crea daw-start-angular (chave.pub nas copias anteriores)
 docker/angular/*.pub
 __pycache__/

@@ -78,6 +78,7 @@ Véxase [actualizar os ficheiros dos proxectos xa importados](../../docs/aula-wi
 | `docker/classroom/zz-classroom.ini` | PHP como nun servidor Debian: `output_buffering = Off`, cookie de sesión `HttpOnly` e `SameSite=Lax`, `use_strict_mode`, `save_path`, 32M nas subidas e Xdebug con `trigger` |
 | `data/README.txt` | Crea `~/data` co usuario `ad`, non con `root` |
 | `html/.devcontainer/devcontainer.json` e `compose.devcontainer.yaml` | O Dev Container da aula: abre `~/html` (`workspaceFolder`), cos ficheiros de Compose de `~/.daw` e o *override*, que Dev Containers non le por si só |
+| `angular/.devcontainer/devcontainer.json` e `compose.devcontainer.yaml` | O Dev Container de Angular da aula: abre `~/angular` no contedor `frontend`, sen SSH. É como o do repositorio, coas rutas de `~/.daw` |
 | `html/.vscode/launch.json` | Xdebug: mapea `/var/www/html` (Apache) e `/home/ad/html` (`php artisan serve`) ao espazo de traballo `~/html` |
 
 O código web serve desde `/var/www/html`, como nas instalacións persoais. `daw-start` le
@@ -91,6 +92,7 @@ ficheiros.
 
 - Non se copia nada no código web (`~/html`, agás `.vscode/` e `.devcontainer/`) nin se borra ningún ficheiro.
 - En `data/` e `angular/` só se crean ficheiros novos; os existentes son do alumnado e consérvanse.
+  A excepción é `angular/.devcontainer/`, que se actualiza como o de `html/`.
 - Os ficheiros que se substitúen gárdanse antes en `.daw-backup/<data>-<proceso>/`.
 - Antes de cambiar nada compróbanse os SHA256, as rutas (sen ligazóns no destino)
   e que Compose acepte o `compose.override.yaml` novo; ao rematar, o proxecto completo.

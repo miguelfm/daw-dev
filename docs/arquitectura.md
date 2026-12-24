@@ -32,6 +32,7 @@ Aula            windows/classroom/ (paquete, WinRM) ─► a mesma contorna en ~
 | Valores que pode cambiar cada persoa | `.env.example` |
 | Versións de PHP, Node.js, Hurl e extensións | `Dockerfile` |
 | Versións de Node.js e Angular CLI do frontend | `docker/angular/Dockerfile` |
+| Dev Containers de PHP e de Angular | `.devcontainer/` e `angular/.devcontainer/`; na aula, `html/` e `angular/` de `windows/classroom/overlay/` |
 | Lista de ordes de Linux, macOS e o modelo da aula | `LINUX_COMMANDS` e `MODEL_COMMANDS`, en `scripts/daw.sh` |
 | Lista de ordes de Windows | `$commands`, en `windows/install-daw-commands.ps1` |
 | Rutas, nomes e rede da aula | primeiras funcións e `Get-DawComputer`, en `daw-classroom.psm1` |

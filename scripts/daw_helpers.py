@@ -89,14 +89,14 @@ def cmd_read_env(args):
     print(read_env_value(env_path, key, default))
 
 
-def cmd_web_state(args):
-    """Print '<id> <mode> <status> <reason>' for the backend container."""
-    if len(args) < 1:
-        sys.exit('Uso: daw_helpers.py web-state <project_dir> [compose_args...]')
-    project = args[0]
-    compose = ('compose', '--project-directory', project, *args[1:])
+def cmd_container_state(args):
+    """Print '<id> <mode> <status> <reason>' for the container of a service with a Dev Container."""
+    if len(args) < 2:
+        sys.exit('Uso: daw_helpers.py container-state <service> <project_dir> [compose_args...]')
+    service, project = args[:2]
+    compose = ('compose', '--project-directory', project, *args[2:])
 
-    ids = [i for i in _docker(*compose, 'ps', '--all', '--quiet', 'backend').split() if i]
+    ids = [i for i in _docker(*compose, 'ps', '--all', '--quiet', service).split() if i]
     if not ids:
         print('- none - -')
         return
@@ -120,14 +120,19 @@ def cmd_web_state(args):
                 reason = f'cambiou {name}'
                 break
         if not reason:
-            image = json.loads(_docker(*compose, 'config', '--format', 'json'))['services']['backend'].get('image')
+            image = json.loads(_docker(*compose, 'config', '--format', 'json'))['services'][service].get('image')
             if image:
                 try:
                     base = json.loads(_docker('image', 'inspect', image))[0]['RootFS']['Layers']
                 except subprocess.CalledProcessError:
                     base = None
-                used = json.loads(_docker('image', 'inspect', container['Image']))[0]['RootFS']['Layers']
-                if base and used[:len(base)] != base:
+                try:
+                    used = json.loads(_docker('image', 'inspect', container['Image'], quiet=True))[0]['RootFS']['Layers']
+                except subprocess.CalledProcessError:
+                    # Removed with docker rmi -f: Dev Containers could not reopen the container.
+                    used = None
+                    reason = 'a súa imaxe xa non está no equipo'
+                if base and used and used[:len(base)] != base:
                     reason = f'hai unha imaxe nova {image}'
 
     if running and not reason:
@@ -382,9 +387,12 @@ def _parse_devcontainer_uri(uri: str):
     return host_path, urllib.parse.unquote(raw_container).rstrip('/')
 
 
+# The folders that the PHP and Angular Dev Containers open.
+DAW_CONTAINER_PATHS = ('/home/ad/html', '/home/ad/daw', '/home/node/proxectos')
+
+
 def _is_daw_container_path(container_path: str) -> bool:
-    p = container_path.rstrip('/')
-    return p in ('/home/ad/html', '/home/ad/daw') or p.startswith('/home/ad/html/') or p.startswith('/home/ad/daw/')
+    return any(f'{container_path.rstrip("/")}/'.startswith(f'{path}/') for path in DAW_CONTAINER_PATHS)
 
 
 def _is_vscode_running(vscode_dir: Path) -> bool:
@@ -688,7 +696,7 @@ def cmd_devcontainer_uri(args):
 
 COMMANDS = {
     'read-env': cmd_read_env,
-    'web-state': cmd_web_state,
+    'container-state': cmd_container_state,
     'web-root': cmd_web_root,
     'fetch-doc-images': cmd_fetch_doc_images,
     'update-ssh-config': cmd_update_ssh_config,

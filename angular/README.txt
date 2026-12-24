@@ -1,2 +1,2 @@
 Proxectos de Angular (DWCC). No contedor: /home/node/proxectos.
-Créanse desde VS Code conectado a dwcc-angular, con ng new.
+Ábreos VS Code con daw-code-frontend, e créanse no seu terminal, con ng new.

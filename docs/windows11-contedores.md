@@ -161,7 +161,7 @@ Abrir un cartafol desde o Explorador non altera a montaxe que usa Docker.
 | `daw-start` | Arranca só `backend-c`, sen arrancar dependencias; agarda ata que estea preparado. |
 | `daw-start-db` | Arranca MariaDB e o backend xuntos; agarda ata que estean preparados. |
 | `daw-start-all` | Arranca o backend, MariaDB e phpMyAdmin; agarda ata que estean preparados. |
-| `daw-start-frontend` | Arranca Angular e prepara a conexión `dwcc-angular` para VS Code. |
+| `daw-start-frontend` | Arranca Angular e prepara a conexión SSH `dwcc-angular`. Con `daw-code-frontend` non fai falta. |
 | `daw-start-doc` / `daw-stop-doc` | Arranca ou para os manuais de PHP, MDN e Laravel. |
 | `daw-stop` | Para os contedores DAW Dev. Conserva contedores e datos. |
 | `daw-status` | Mostra unha táboa compacta co nome, estado e portos, tamén dos contedores parados. |
@@ -169,6 +169,7 @@ Abrir un cartafol desde o Explorador non altera a montaxe que usa Docker.
 | `daw-code` | Abre directamente o Dev Container do backend en VS Code (`~/html` na aula; `-Container` é alias). |
 | `daw-code -Wsl` | Abre o proxecto en VS Code conectado a WSL sen Dev Container. |
 | `daw-code -Local` | Abre o editor en Windows sen VS Code Server nin Dev Container. |
+| `daw-code-frontend` | Abre os proxectos de Angular en VS Code, no Dev Container do frontend (`~/angular` na aula). Tamén acepta `-Wsl` e `-Local`; `daw-code-angular` é alias. |
 | `daw-shell` | Abre Bash no backend (Apache e PHP) como `ad`. `daw-web-shell` segue funcionando como alias. |
 | `daw-wsl-shell` | Abre WSL no cartafol persoal na aula ou no cartafol do proxecto nunha instalación manual. Funciona con Docker parado. |
 | `daw-logs` | Mostra as últimas 100 liñas por servizo e segue os novos logs. `Ctrl+C` sae da consulta. |

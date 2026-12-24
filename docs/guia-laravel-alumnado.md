@@ -152,12 +152,12 @@ en DAW Dev (`http://localhost:4200` e `http://127.0.0.1:4200`, configurables en
 
 Para probar os dous contedores á vez:
 
-1. No terminal do equipo, arranca o frontend de Angular con `daw-start-frontend`
-   e o backend con `daw-start` (ou `daw-start-db`).
+1. No terminal do equipo, arranca o backend con `daw-start` (ou `daw-start-db`)
+   e abre Angular con `daw-code-frontend`.
 2. No contedor `backend`, inicia a API con `php artisan serve --host=0.0.0.0`
    (dispoñible en <http://localhost:8000/api/>).
-3. No contedor `frontend`, inicia Angular con `ng serve --host 0.0.0.0`
-   (dispoñible en <http://localhost:4200/>).
+3. No terminal desa xanela, no cartafol da aplicación, inicia Angular con
+   `npm start` (dispoñible en <http://localhost:4200/>).
 
 Podes probar os endpoints desde `daw-shell` con `hurl`:
 

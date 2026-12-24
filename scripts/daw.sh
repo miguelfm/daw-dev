@@ -57,27 +57,26 @@ migrar_env() {
     fi
 }
 
-# O contedor backend ten dúas definicións: a de Compose (daw-start) e a de Dev Containers, que
-# engade o proxecto en ~/daw, Xdebug cara a localhost e a súa propia entrada. Dev Containers
-# reutiliza sen recrealo calquera contedor backend que xa exista, e Compose recrea o de Dev Containers.
-# web_state escribe «id modo estado motivo»: modo compose ou devcontainer, estado running ou
-# stopped, e motivo «-» ou por que o contedor xa non corresponde aos ficheiros do proxecto.
-# Sen contedor escribe «- none - -».
-web_state() {
-    python3 "$SCRIPT_DIR/daw_helpers.py" web-state "$PROJECT_DIR" "${COMPOSE_ARGS[@]}"
-}
-
-read_web_state() {
-    WEB_ID=- WEB_MODE=unknown WEB_STATUS=unknown WEB_STALE=-
+# Os contedores backend e frontend teñen dúas definicións: a de Compose (daw-start e
+# daw-start-frontend) e a de Dev Containers. En backend, esta engade o proxecto en ~/daw, Xdebug
+# cara a localhost e a súa propia entrada; en frontend, quita o servidor SSH. Dev Containers
+# reutiliza sen recrealo calquera contedor do servizo que xa exista, e Compose recrea o de Dev Containers.
+# read_state SERVIZO garda o do seu contedor: STATE_MODE é compose, devcontainer ou none;
+# STATE_STATUS, running ou stopped; e STATE_STALE, «-» ou por que o contedor xa non corresponde
+# aos ficheiros do proxecto.
+read_state() {
+    STATE_ID=- STATE_MODE=unknown STATE_STATUS=unknown STATE_STALE=-
     command -v python3 >/dev/null || return 1
     local state
-    state=$(web_state) || return 1
-    read -r WEB_ID WEB_MODE WEB_STATUS WEB_STALE <<< "$state"
+    state=$(python3 "$SCRIPT_DIR/daw_helpers.py" container-state "$1" "$PROJECT_DIR" \
+        "${COMPOSE_ARGS[@]}" --profile frontend) || return 1
+    read -r STATE_ID STATE_MODE STATE_STATUS STATE_STALE <<< "$state"
 }
 
-# Compose recrearía o contedor dun Dev Container aberto e pecharía a sesión de VS Code.
-web_in_devcontainer() {
-    [[ $WEB_MODE == devcontainer && $WEB_STATUS == running ]]
+# Compose recrearía o contedor dun Dev Container aberto e pecharía a sesión de VS Code. Ao pechar
+# a xanela, VS Code para o contedor: se está en marcha, está aberto.
+in_devcontainer() {
+    [[ $STATE_MODE == devcontainer && $STATE_STATUS == running ]]
 }
 
 # Ata o 27-11-2026 os servizos eran web, phpmyadmin, angular e doc-devdocs, cos contedores
@@ -158,7 +157,7 @@ rename_old_images() {
 }
 
 # Fonte única da lista de ordes daw-* (sen táboas asociativas, compatible con Bash 3.2 de macOS).
-LINUX_COMMANDS='daw daw-start daw-start-all daw-start-db daw-start-frontend daw-start-angular daw-start-doc daw-code daw-web-root daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-shell daw-shell daw-laravel-new daw-publicar daw-help'
+LINUX_COMMANDS='daw daw-start daw-start-all daw-start-db daw-start-frontend daw-start-angular daw-start-doc daw-code daw-code-frontend daw-code-angular daw-web-root daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-shell daw-shell daw-laravel-new daw-publicar daw-help'
 MODEL_COMMANDS='daw daw-start daw-start-all daw-start-db daw-start-doc daw-stop daw-stop-all daw-stop-doc daw-status daw-logs daw-web-root daw-web-shell daw-shell daw-laravel-new daw-help'
 
 list_commands() {
@@ -226,7 +225,7 @@ wait_docker() {
 show_help() {
     cat << 'EOF'
 Uso: daw-start | daw-start-all | daw-start-db | daw-start-frontend | daw-start-doc
-     daw-code | daw-web-root | daw-stop | daw-stop-all | daw-stop-doc
+     daw-code | daw-code-frontend | daw-web-root | daw-stop | daw-stop-all | daw-stop-doc
      daw-status | daw-logs | daw-shell | daw-laravel-new | daw-publicar | daw-help
 
 Comandos dispoñibles:
@@ -240,6 +239,9 @@ Comandos dispoñibles:
                  e Laravel (8088).
   daw-code       Abre o Dev Container no perfil DWCS - PHP de VS Code (--container é alias;
                  --local abre o cartafol local sen contedor).
+  daw-code-frontend  Abre os proxectos de Angular en VS Code, dentro do contedor frontend e sen
+                 SSH. Ten as mesmas opcións ca daw-code.
+  daw-code-angular   Alias de daw-code-frontend.
   daw-web-root   Amosa a ruta da raíz web de Apache no sistema anfitrión.
   daw-stop       Para os contedores da contorna DAW Dev sen borrar datos.
   daw-stop-all   Para todos os contedores: backend, db, db-admin, frontend e documentación.
@@ -253,7 +255,7 @@ Comandos dispoñibles:
   daw-help       Mostra esta axuda.
 
 Tamén podes invocar:
-  daw <start|start-all|start-db|start-frontend|start-doc|code|web-root|stop|stop-all|stop-doc|status|logs|shell|laravel-new|check|publicar|help> [argumentos...]
+  daw <start|start-all|start-db|start-frontend|start-doc|code|code-frontend|web-root|stop|stop-all|stop-doc|status|logs|shell|laravel-new|check|publicar|help> [argumentos...]
 
 Os contedores levan o nome do servizo con -c: backend-c, db-c, db-admin-c, frontend-c,
 doc-php-c, doc-web-c e doc-laravel-c (docker exec -it backend-c bash).
@@ -270,6 +272,7 @@ case "$PROG_NAME" in
     daw-start-frontend|daw-start-angular) ACTION="start-frontend" ;;
     daw-start-doc)      ACTION="start-doc" ;;
     daw-code)           ACTION="code" ;;
+    daw-code-frontend|daw-code-angular) ACTION="code-frontend" ;;
     daw-web-root)       ACTION="web-root" ;;
     daw-stop)           ACTION="stop" ;;
     daw-stop-all)       ACTION="stop-all" ;;
@@ -289,7 +292,10 @@ case "$PROG_NAME" in
         shift || true
         ;;
 esac
-[[ $ACTION != start-angular ]] || ACTION=start-frontend
+case "$ACTION" in
+    start-angular) ACTION=start-frontend ;;
+    code-angular) ACTION=code-frontend ;;
+esac
 
 case "$ACTION" in
     start|start-all|start-db|start-doc|start-frontend|migrar-env) migrar_env ;;
@@ -300,21 +306,21 @@ esac
 
 case "$ACTION" in
     start|start-db|start-all)
-        if ! read_web_state; then
+        if ! read_state backend; then
             echo 'Aviso: non se puido comprobar o backend (precisa Python 3); arráncase con Compose.' >&2
         fi
-        if web_in_devcontainer; then
+        if in_devcontainer; then
             # Apache segue servindo no Dev Container; Compose recrearíao e pecharía VS Code.
             echo 'backend-c está aberto en Dev Containers: segue en marcha así. Para usar a definición de daw-start, pecha antes a xanela de VS Code do contedor.'
-        elif [[ $WEB_STATUS == running && $WEB_STALE != - ]]; then
-            echo "Recréase backend-c: $WEB_STALE."
+        elif [[ $STATE_STATUS == running && $STATE_STALE != - ]]; then
+            echo "Recréase backend-c: $STATE_STALE."
             docker compose "${COMPOSE_ARGS[@]}" up -d --wait --wait-timeout 300 --no-deps --force-recreate backend
         fi
         services=()
         case $ACTION in
-            start) web_in_devcontainer || services=(--no-deps backend) ;;
-            start-db) if web_in_devcontainer; then services=(db); else services=(db backend); fi ;;
-            start-all) if web_in_devcontainer; then services=(db db-admin); fi ;;
+            start) in_devcontainer || services=(--no-deps backend) ;;
+            start-db) if in_devcontainer; then services=(db); else services=(db backend); fi ;;
+            start-all) if in_devcontainer; then services=(db db-admin); fi ;;
         esac
         if ((${#services[@]})); then
             docker compose "${COMPOSE_ARGS[@]}" up -d --wait --wait-timeout 300 "${services[@]}" "$@"
@@ -323,28 +329,34 @@ case "$ACTION" in
         fi
         ;;
     prepare-devcontainer)
-        # initializeCommand de .devcontainer/devcontainer.json e daw-code -Container: Dev Containers
-        # usa o contedor backend que atope, así que se retira o que non teña a súa definición actual.
-        # www, a base de datos e os volumes non están no contedor: non se perde traballo.
+        # initializeCommand dos devcontainer.json e daw.ps1, co servizo (backend, se non se indica):
+        # Dev Containers usa o contedor que atope, así que se retira o que non teña a súa definición
+        # actual. O código, a base de datos e os volumes non están no contedor: non se perde traballo.
+        service=${1:-backend}
+        case "$service" in
+            backend) creator=daw-start ;;
+            frontend) creator=daw-start-frontend ;;
+            *) echo "Servizo sen Dev Container: $service (backend ou frontend)." >&2; exit 2 ;;
+        esac
         if ! wait_docker; then
-            echo 'Aviso: Docker non responde; Dev Containers usará o contedor backend que atope.' >&2
+            echo "Aviso: Docker non responde; Dev Containers usará o contedor $service que atope." >&2
             exit 0
         fi
         remove_old_services
         rename_old_images
-        if ! read_web_state; then
-            echo 'Aviso: non se puido comprobar o backend (precisa Python 3).' >&2
+        if ! read_state "$service"; then
+            echo "Aviso: non se puido comprobar o contedor $service (precisa Python 3)." >&2
             exit 0
         fi
         reason=
-        if [[ $WEB_MODE == compose ]]; then
-            reason='creouno daw-start, sen a configuración do Dev Container'
-        elif [[ $WEB_MODE == devcontainer && $WEB_STALE != - ]]; then
-            reason=$WEB_STALE
+        if [[ $STATE_MODE == compose ]]; then
+            reason="creouno $creator, sen a configuración do Dev Container"
+        elif [[ $STATE_MODE == devcontainer && $STATE_STALE != - ]]; then
+            reason=$STATE_STALE
         fi
         if [[ -n $reason ]]; then
-            echo "Retírase backend-c para que Dev Containers o cree de novo: $reason."
-            docker rm -f "$WEB_ID" >/dev/null
+            echo "Retírase $service-c para que Dev Containers o cree de novo: $reason."
+            docker rm -f "$STATE_ID" >/dev/null
         fi
         ;;
     restart-backend)
@@ -364,9 +376,13 @@ case "$ACTION" in
         # Para daw.ps1, que arranca os contedores desde Windows
         ;;
     stop|stop-all)
-        if read_web_state 2>/dev/null && web_in_devcontainer; then
-            echo 'backend-c está aberto en Dev Containers: a xanela de VS Code perderá a conexión («Cannot reconnect»). Ábrea de novo con Reopen in Container.'
-        fi
+        for service in backend frontend; do
+            # Con argumentos (daw-stop frontend) só se paran os servizos indicados.
+            [[ $# -eq 0 || " $* " == *" $service "* ]] || continue
+            if read_state "$service" 2>/dev/null && in_devcontainer; then
+                echo "$service-c está aberto en Dev Containers: a xanela de VS Code perderá a conexión («Cannot reconnect»). Ábrea de novo con Reopen in Container."
+            fi
+        done
         docker compose "${COMPOSE_ARGS[@]}" --profile frontend --profile doc stop "$@"
         ;;
     stop-doc)
@@ -387,11 +403,15 @@ case "$ACTION" in
         printf 'Laravel: http://localhost:%s/\n' "$(compose_port doc-laravel 80 8088)"
         ;;
     start-frontend)
+        if read_state frontend && in_devcontainer; then
+            echo 'Erro: frontend-c está aberto en Dev Containers, sen SSH, e segue en marcha así. Para entrar por SSH, pecha antes a xanela de VS Code do contedor.' >&2
+            exit 1
+        fi
         # daw.ps1 prepara a chave da conta de Windows e pasa DAW_SKIP_SSH_SETUP=1.
         [[ ${DAW_SKIP_SSH_SETUP:-} == 1 ]] || "$SCRIPT_DIR/setup-angular.sh"
         docker compose "${COMPOSE_ARGS[@]}" --profile frontend up -d --wait --wait-timeout 300 frontend "$@"
         [[ ${DAW_SKIP_SSH_SETUP:-} == 1 ]] || "$SCRIPT_DIR/setup-angular.sh" --sync-host-key
-        printf '%s\n' 'Frontend (Angular) dispoñible: ssh dwcc-angular' \
+        printf '%s\n' 'Frontend (Angular) dispoñible por SSH: dwcc-angular' \
             'VS Code: Remote-SSH → dwcc-angular → /home/node/proxectos' \
             "Aplicación: ng serve --host 0.0.0.0 → http://localhost:$(compose_port frontend 4200 4200)"
         ;;
@@ -411,7 +431,7 @@ case "$ACTION" in
     --list-commands|list-commands)
         list_commands "${1:-}"
         ;;
-    code)
+    code|code-frontend)
         code_mode=default
         code_args=()
         while [[ $# -gt 0 ]]; do
@@ -437,18 +457,30 @@ case "$ACTION" in
                     ;;
             esac
         done
-        # Se a raíz web ten o seu propio .devcontainer, é o espazo de traballo: na aula, ~/html (a
-        # contorna está en ~/.daw), ou unha instalación local con WWW_DIR fóra do proxecto.
-        workspace=$PROJECT_DIR
-        web=$("$SCRIPT_DIR/daw.sh" web-root 2>/dev/null | head -n 1) || web=
-        if [[ -n $web && -f $web/.devcontainer/devcontainer.json ]]; then
-            workspace=$web
+        if [[ $ACTION == code-frontend ]]; then
+            # Fóra do contedor pode non haber Node nin Angular CLI: sen el, non se abre outra cousa.
+            [[ $code_mode == local ]] || code_mode=container
+            # Os proxectos de Angular; na aula van fóra da contorna (~/.daw), en ~/angular.
+            workspace=$PROJECT_DIR/angular
+            [[ $PROJECT_DIR != */.daw ]] || workspace=${PROJECT_DIR%/.daw}/angular
+        else
+            # Se a raíz web ten o seu propio .devcontainer, é o espazo de traballo: na aula, ~/html (a
+            # contorna está en ~/.daw), ou unha instalación local con WWW_DIR fóra do proxecto.
+            workspace=$PROJECT_DIR
+            web=$("$SCRIPT_DIR/daw.sh" web-root 2>/dev/null | head -n 1) || web=
+            if [[ -n $web && -f $web/.devcontainer/devcontainer.json ]]; then
+                workspace=$web
+            fi
         fi
         code_bin=$(command -v code 2>/dev/null || true)
         if [[ -z $code_bin && -x '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code' ]]; then
             code_bin='/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code'
         fi
         [[ -n $code_bin ]] || { echo 'Erro: non se atopou VS Code (code).' >&2; exit 1; }
+        open_code=("$code_bin" --new-window)
+        # Angular ábrese co perfil que VS Code teña asociado ao cartafol, ou co predeterminado: un
+        # perfil que non existise crearíase baleiro, sen a extensión Dev Containers.
+        [[ $ACTION == code-frontend ]] || open_code+=(--profile 'DWCS - PHP')
         if command -v python3 >/dev/null 2>&1; then
             python3 "$SCRIPT_DIR/daw_helpers.py" prune-vscode-stale --quiet || true
         fi
@@ -463,30 +495,25 @@ case "$ACTION" in
             done
             if [[ $has_dc_ext -eq 1 && -f $workspace/.devcontainer/devcontainer.json ]] && command -v python3 >/dev/null 2>&1; then
                 dc_uri=$(python3 "$SCRIPT_DIR/daw_helpers.py" devcontainer-uri "$workspace")
-                if ((${#code_args[@]})); then
-                    "$code_bin" --new-window --profile 'DWCS - PHP' --folder-uri "$dc_uri" "${code_args[@]}"
-                else
-                    "$code_bin" --new-window --profile 'DWCS - PHP' --folder-uri "$dc_uri"
-                fi
+                "${open_code[@]}" --folder-uri "$dc_uri" ${code_args[@]+"${code_args[@]}"}
                 exit $?
             fi
             if [[ $code_mode == container ]]; then
+                code_name=daw-code-frontend
+                [[ $ACTION == code-frontend ]] || code_name='daw-code --container'
                 if [[ $has_dc_ext -ne 1 ]]; then
-                    echo 'Erro: precísase a extensión Dev Containers (ms-vscode-remote.remote-containers) para daw-code --container.' >&2
+                    echo "Erro: precísase a extensión Dev Containers (ms-vscode-remote.remote-containers) para $code_name." >&2
+                    [[ $ACTION == code ]] || echo 'Sen ela, podes conectar por SSH: daw-start-frontend.' >&2
                 elif [[ ! -f $workspace/.devcontainer/devcontainer.json ]]; then
                     echo "Erro: non se atopou .devcontainer/devcontainer.json en $workspace." >&2
                 else
-                    echo 'Erro: daw-code --container require Python 3.' >&2
+                    echo "Erro: $code_name require Python 3." >&2
                 fi
                 exit 1
             fi
             echo 'Aviso: non se atopou a extensión Dev Containers ou a súa configuración; ábrese en local. Usa daw-code --local para omitir esta comprobación.' >&2
         fi
-        if ((${#code_args[@]})); then
-            "$code_bin" --new-window --profile 'DWCS - PHP' "$workspace" "${code_args[@]}"
-        else
-            "$code_bin" --new-window --profile 'DWCS - PHP' "$workspace"
-        fi
+        "${open_code[@]}" "$workspace" ${code_args[@]+"${code_args[@]}"}
         ;;
     web-root)
         if ! command -v python3 >/dev/null; then

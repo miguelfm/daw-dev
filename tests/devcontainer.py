@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""Alternate daw-start and Dev Containers on one backend container, with real Docker.
+"""Alternate daw-start and Dev Containers on one container, with real Docker: PHP and Angular.
 
-Dev Containers reuses whatever backend container exists, and Compose recreates a Dev Container's.
-The main scenario uses the classroom layout: the environment in ~/.daw and the web code, with
-its VS Code settings, in ~/html. A shorter one uses the repository layout of personal installs.
-Each runs on a copy with its own project name, container names and ports, so it leaves the
-user's containers alone. It needs Docker, the backend image and the Dev Containers CLI
-(DEVCONTAINER_BIN, `devcontainer` by default).
+Dev Containers reuses whatever container of the service exists, and Compose recreates a Dev Container's.
+The main scenarios use the classroom layout: the environment in ~/.daw, and the web code and the
+Angular projects, with their VS Code settings, in ~/html and ~/angular. Shorter ones use the
+repository layout of personal installs. They run at the same time, each on a copy with its own
+project name, container names and ports, so they leave the user's containers alone. They need
+Docker, the backend and frontend images and the Dev Containers CLI (DEVCONTAINER_BIN,
+`devcontainer` by default).
 """
-import json, os, pathlib, shutil, subprocess, tempfile, time
+import concurrent.futures, json, os, pathlib, shutil, subprocess, tempfile, time
 
 repo = pathlib.Path(__file__).resolve().parents[1]
 devcontainer = os.environ.get('DEVCONTAINER_BIN', 'devcontainer')
 CLASSROOM = repo / 'windows/classroom/overlay'
 
 
-def override(name, ports, mounts=''):
-    web, db, admin = ports
+def override(name, ports, mounts='', angular=''):
+    web, db, admin, ssh, ng = ports
     return f'''services:
   backend:
     container_name: {name}-backend-c
@@ -27,7 +28,10 @@ def override(name, ports, mounts=''):
   db-admin:
     container_name: {name}-db-admin-c
     ports: !override ["127.0.0.1:{admin}:80"]
-'''
+  frontend:
+    container_name: {name}-frontend-c
+    ports: !override ["127.0.0.1:{ssh}:22", "127.0.0.1:{ng}:4200"]
+{angular}'''
 
 
 # As in the classroom override: the web code and the task data, in the home next to ~/.daw.
@@ -35,6 +39,9 @@ CLASSROOM_MOUNTS = '''    volumes:
       - ../html:/var/www/html
       - ../html:/home/ad/html
       - ../data:/home/ad/data
+'''
+CLASSROOM_ANGULAR = '''    volumes:
+      - ../angular:/home/node/proxectos
 '''
 
 
@@ -70,22 +77,27 @@ class Env:
         (project / '.env').write_text(f'COMPOSE_PROJECT_NAME={self.compose_name}\nDB_VOLUME_NAME={self.compose_name}_db_data\n'
                                       f'USER_UID={os.getuid()}\nUSER_GID={os.getgid()}\n')
 
-    def web(self):
-        ids = run('docker', 'compose', '-p', self.compose_name, 'ps', '--all', '--quiet', 'backend', cwd=self.project).split()
+    def web(self, service='backend'):
+        ids = run('docker', 'compose', '-p', self.compose_name, '--profile', 'frontend', 'ps', '--all', '--quiet', service,
+                  cwd=self.project).split()
         assert len(ids) == 1, ids
         info = json.loads(run('docker', 'inspect', ids[0]))[0]
         labels = info['Config'].get('Labels') or {}
-        self.images.add(info['Image'])
+        # The tag Dev Containers gave to the image it built on top of the project's.
+        if info['Config']['Image'].startswith('vsc-'):
+            self.images.add(info['Config']['Image'])
         return {
             'id': info['Id'], 'running': info['State']['Running'],
             'devcontainer': bool(labels.get('devcontainer.local_folder')),
             'mounts': {m['Destination']: m['Source'] for m in info['Mounts']},
             'env': dict(e.split('=', 1) for e in info['Config']['Env']),
             'hostname': info['Config']['Hostname'],
+            'ports': sorted(info['HostConfig']['PortBindings'] or {}),
         }
 
-    def daw(self, action):
-        return run('bash', 'scripts/daw.sh', action, cwd=self.project)
+    def daw(self, *action, check=True):
+        # The launcher of Windows prepares the SSH key: the tests never touch the user's ~/.ssh.
+        return run('env', 'DAW_SKIP_SSH_SETUP=1', 'bash', 'scripts/daw.sh', *action, cwd=self.project, check=check)
 
     def up(self):
         out = run(devcontainer, 'up', '--workspace-folder', str(self.workspace), cwd=self.workspace)
@@ -95,11 +107,9 @@ class Env:
     def down(self):
         run('docker', 'compose', '-p', self.compose_name, '--profile', 'frontend', '--profile', 'doc', 'down', '-v',
             '--remove-orphans', cwd=self.project, check=False)
-        # Only the images Dev Containers built on top of the project's (vsc-*), never the base one.
-        for image in self.images:
-            tags = run('docker', 'image', 'inspect', '-f', '{{json .RepoTags}}', image, check=False)
-            if tags.startswith('[') and all(t.startswith('vsc-') for t in json.loads(tags) or ['-']):
-                run('docker', 'image', 'rm', '-f', image, check=False)
+        # By tag and without -f: the user's own Dev Container can share the image, with another tag.
+        for tag in self.images:
+            run('docker', 'image', 'rm', tag, check=False)
 
 
 def classroom(tmp):
@@ -112,7 +122,7 @@ def classroom(tmp):
     shutil.copy(repo / '.vscode/settings.json', html / '.vscode/settings.json')
     (home / 'data').mkdir()
     env = Env(project, html, 'aula')
-    (project / 'compose.override.yaml').write_text(override('aula', (18180, 13406, 18181), CLASSROOM_MOUNTS))
+    (project / 'compose.override.yaml').write_text(override('aula', (18180, 13406, 18181, 12222, 14200), CLASSROOM_MOUNTS))
     try:
         # Before 27-11-2026 the service was web: its container, still running, holds the port.
         image = run('docker', 'compose', 'config', '--images', 'backend', cwd=project).split()[0]
@@ -205,7 +215,7 @@ def repository(tmp):
     project = pathlib.Path(tmp) / 'repo/daw-dev'
     copy_repository(project)
     env = Env(project, project, 'repo')
-    (project / 'compose.override.yaml').write_text(override('repo', (18190, 13416, 18191)))
+    (project / 'compose.override.yaml').write_text(override('repo', (18190, 13416, 18191, 12232, 14210)))
     # Only in the copy: the repository Dev Container does not read the override, which here gives
     # the test its own container names and ports.
     config = project / '.devcontainer/devcontainer.json'
@@ -228,7 +238,102 @@ def repository(tmp):
         env.down()
 
 
-with tempfile.TemporaryDirectory(prefix='daw-devcontainer-') as tmp:
-    classroom(tmp)
-    repository(tmp)
+def angular_classroom(tmp):
+    # ~/.daw: the environment; ~/angular: the projects, with the definition of their Dev Container.
+    home = pathlib.Path(tmp) / 'aula-ng/home'
+    project, projects = home / '.daw', home / 'angular'
+    copy_repository(project)
+    shutil.copytree(CLASSROOM / 'angular', projects)
+    (projects / 'app.txt').write_text('student work')
+    env = Env(project, projects, 'aula-ng')
+    (project / 'compose.override.yaml').write_text(
+        override('aula-ng', (18200, 13426, 18201, 12242, 14220), angular=CLASSROOM_ANGULAR))
+    key = project / 'docker/angular/ssh-key.pub'
+
+    def inside(command):
+        return run(devcontainer, 'exec', '--workspace-folder', str(projects), 'bash', '-c', command, cwd=projects)
+
+    try:
+        assert not key.exists()
+        env.up()
+        state = env.web('frontend')
+        check('Angular: the Dev Container opens ~/angular without an SSH key or published ports',
+              state['devcontainer'] and state['running'] and state['mounts'].get('/home/node/proxectos') == str(projects)
+              and '/chave.pub' not in state['mounts'] and not state['ports'], state)
+        opened = state['id']
+        out = inside('pwd; whoami; cat app.txt; ng version 2>/dev/null; touch ~/kept')
+        check('Angular: it opens in the projects folder, as node and with Angular CLI',
+              out.startswith('/home/node/proxectos\nnode\nstudent work') and 'Angular CLI' in out, out)
+        # VS Code forwards the port over IPv4. On 24-12-2026 ng serve and F5 listened only on [::1].
+        out = inside("node -e \"require('net').createServer().listen(0,'localhost',function(){console.log(this.address().address);this.close()})\"")
+        check('Angular: a server on localhost listens where VS Code forwards the port', out.strip() == '127.0.0.1', out)
+
+        out = env.daw('start-frontend', check=False)
+        state = env.web('frontend')
+        check('Angular: daw-start-frontend keeps an open Dev Container and says how to use SSH',
+              state['id'] == opened and state['running'] and 'pecha antes a xanela' in out and 'dispoñible' not in out, out)
+        out = run('bash', 'scripts/check.sh', '--frontend', cwd=project, check=False)
+        check('Angular: check.sh --frontend checks an open Dev Container without recreating it',
+              env.web('frontend')['id'] == opened and 'frontend-c está aberto en Dev Containers' in out
+              and 'Angular CLI' in out and 'todo correcto' in out, out)
+
+        # What VS Code runs when the window closes: runServices, without the profile.
+        run('docker', 'compose', '-p', env.compose_name, '-f', 'compose.yaml', '-f', 'compose.override.yaml',
+            '-f', str(projects / '.devcontainer/compose.devcontainer.yaml'), 'stop', '-t', '0', 'frontend', cwd=project)
+        check('Angular: closing the window stops only its container',
+              not env.web('frontend')['running'] and env.web()['running'])
+
+        key.write_text('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyOnlyForTheTestsAAAAAAAAAAAAAAAAAAAAAAA test\n')
+        env.daw('start-frontend')
+        state = env.web('frontend')
+        health = run('docker', 'inspect', '-f', '{{.State.Health.Status}}', state['id']).strip()
+        check('Angular: afterwards, daw-start-frontend goes back to SSH with the same home and projects',
+              not state['devcontainer'] and health == 'healthy' and state['ports'] == ['22/tcp', '4200/tcp']
+              and run('docker', 'exec', state['id'], 'ls', '/home/node/kept', '/home/node/proxectos/app.txt').count('\n') == 2, state)
+
+        env.up()
+        state = env.web('frontend')
+        check('Angular: the Dev Container replaces the SSH container',
+              state['devcontainer'] and state['running'] and not state['ports'], state)
+        run('docker', 'compose', '-p', env.compose_name, 'stop', '-t', '0', 'backend', cwd=project)
+        check('Angular: closing the PHP window keeps the Angular Dev Container',
+              env.web('frontend')['running'] and not env.web()['running'])
+        out = env.daw('stop')
+        check('Angular: daw-stop warns that VS Code loses the Dev Container',
+              'frontend-c está aberto en Dev Containers' in out and 'backend-c está aberto' not in out
+              and not env.web('frontend')['running'], out)
+    finally:
+        env.down()
+
+
+def angular_repository(tmp):
+    project = pathlib.Path(tmp) / 'repo-ng/daw-dev'
+    copy_repository(project)
+    env = Env(project, project / 'angular', 'repo-ng')
+    (project / 'compose.override.yaml').write_text(override('repo-ng', (18210, 13436, 18211, 12252, 14230)))
+    config = project / 'angular/.devcontainer/devcontainer.json'
+    text = config.read_text()
+    assert text.count('"../../compose.yaml", ') == 1, 'devcontainer.json changed: update the test'
+    config.write_text(text.replace('"../../compose.yaml", ', '"../../compose.yaml", "../../compose.override.yaml", '))
+    try:
+        env.up()
+        state = env.web('frontend')
+        check('Angular, repository layout: the Dev Container opens the angular folder of the project',
+              state['devcontainer'] and state['mounts'].get('/home/node/proxectos') == str(project / 'angular'), state)
+        opened = state['id']
+        env.up()
+        check('Angular, repository layout: Dev Containers reuses its own current container', env.web('frontend')['id'] == opened)
+        time.sleep(0.05)
+        (project / 'angular/.devcontainer/compose.devcontainer.yaml').touch()
+        env.up()
+        check('Angular, repository layout: a change in .devcontainer/ recreates the Dev Container', env.web('frontend')['id'] != opened)
+    finally:
+        env.down()
+
+
+with tempfile.TemporaryDirectory(prefix='daw-devcontainer-') as tmp, concurrent.futures.ThreadPoolExecutor() as pool:
+    scenarios = [pool.submit(f, tmp) for f in (classroom, repository, angular_classroom, angular_repository)]
+    concurrent.futures.wait(scenarios)
+    for scenario in scenarios:
+        scenario.result()
 print('ALL DEV CONTAINER TESTS PASSED')

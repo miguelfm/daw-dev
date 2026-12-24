@@ -1,0 +1,41 @@
+{
+    // Aula, Angular (DWCC): abre VS Code DENTRO do contedor frontend, cos proxectos de ~/angular.
+    // A contorna está en ~/.daw, como no Dev Container de PHP. Entra por Docker: sen SSH, chaves
+    // nin porto 2222.
+    "name": "DAW Dev Angular",
+    "dockerComposeFile": ["../../.daw/compose.yaml", "../../.daw/compose.override.yaml", "compose.devcontainer.yaml"],
+    "service": "frontend",
+    // Ao pechar a xanela, VS Code para só estes servizos: PHP e MariaDB seguen en marcha.
+    "runServices": ["frontend"],
+    // Antes de buscar o contedor: Dev Containers usaría sen recrealo o que creou daw-start-frontend
+    // ou un anterior a un cambio do proxecto. Sen bash nin Docker, non impide abrilo.
+    "initializeCommand": "bash \"${localWorkspaceFolder}/../.daw/scripts/daw.sh\" prepare-devcontainer frontend || exit 0",
+    "workspaceFolder": "/home/node/proxectos",
+    "remoteUser": "node",
+    "shutdownAction": "stopCompose",
+    // VS Code reenvía o porto desde dentro do contedor: chega tamén ao servidor que lanzan F5 e
+    // npm start, que só atende alí. Por iso compose.devcontainer.yaml non o publica.
+    "forwardPorts": [4200],
+    "portsAttributes": {
+        "4200": {
+            "label": "Angular",
+            "onAutoForward": "notify"
+        }
+    },
+    "customizations": {
+        "vscode": {
+            "settings": {
+                // Dentro do contedor a shell é local; non se usa docker exec.
+                "terminal.integrated.profiles.linux": {
+                    "bash": {
+                        "path": "/bin/bash"
+                    }
+                },
+                "terminal.integrated.defaultProfile.linux": "bash"
+            },
+            "extensions": [
+                "angular.ng-template"
+            ]
+        }
+    }
+}
