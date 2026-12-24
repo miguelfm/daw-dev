@@ -1,6 +1,6 @@
 # Imaxe de desenvolvemento PHP para DAW Dev
-# Inclúe: Apache + mod_php, Xdebug, Composer, Node.js/npm (Vite/Laravel),
-# clientes MariaDB/SQLite, Hurl, git e ferramentas básicas de shell.
+# Inclúe: Apache + mod_php, Xdebug, Composer, Node.js/npm (Vite/Laravel), Angular CLI
+# (daw-code-pfc), clientes MariaDB/SQLite, Hurl, git e ferramentas básicas de shell.
 ARG PHP_VERSION=8.6
 
 # Imaxes das que só se copian ferramentas. Van en liñas FROM, e non en COPY --from=imaxe:versión,
@@ -32,6 +32,14 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
+# Angular CLI para o proxecto de fin de ciclo, con Laravel e Angular no mesmo contedor: a mesma
+# versión ca docker/angular/Dockerfile. daw.sh sabe por NG_CLI_ANALYTICS que a imaxe o trae.
+ARG ANGULAR_CLI_VERSION=22.3.0
+# Sen preguntas a primeira vez, que deixarían parado o F5 de VS Code: o autocompletado xa vai posto.
+ENV NG_CLI_ANALYTICS=false NG_FORCE_AUTOCOMPLETE=false
+RUN npm install --global "@angular/cli@${ANGULAR_CLI_VERSION}" && npm cache clean --force \
+    && ng completion script >> /etc/bash.bashrc
 
 # Ferramentas de shell, clientes MariaDB (`mysql`) e SQLite, e Hurl (probas HTTP/API)
 # Editores: nano, vi (vim-tiny) e vis (estilo vim, ~1,5 MB; lua-lpeg é
@@ -77,6 +85,7 @@ RUN install-php-extensions --install-composer \
         intl \
         zip \
         gd \
+        exif \
         gh:xdebug/xdebug@3.6.0alpha1
 
 # php.ini de desenvolvemento (display_errors=On, E_ALL...) como base

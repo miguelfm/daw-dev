@@ -110,8 +110,10 @@ jobs:
         run: |
           docker run --rm --entrypoint sh "daw-php-check:${{ matrix.arch }}" -ec '
             test "$(php -r "echo PHP_MAJOR_VERSION, \".\", PHP_MINOR_VERSION;")" = "'"$PHP_VERSION"'"
-            php -r "exit(str_starts_with((string) phpversion(\"xdebug\"), \"3.6.\") && mb_strlen(\"ñá\") === 2 && extension_loaded(\"pcntl\") ? 0 : 1);"
+            php -r "exit(str_starts_with((string) phpversion(\"xdebug\"), \"3.6.\") && mb_strlen(\"ñá\") === 2 && extension_loaded(\"pcntl\") && extension_loaded(\"exif\") ? 0 : 1);"
             node -v && npm -v && sqlite3 --version && hurl --version && id ad
+            ng version | grep "Angular CLI"
+            bash -ic "complete -p ng"
           '
 
       # daw-php:8.6 é o nome actual; dwcs-php e daw-dev consérvanse para proxectos anteriores.
@@ -224,7 +226,13 @@ jobs:
       - name: Comprobar Node, Angular CLI e sshd (${{ matrix.arch }})
         run: |
           docker run --rm --entrypoint sh "daw-angular-check:${{ matrix.arch }}" \
-            -c 'node --version && ng version | grep -q "Angular CLI" && test -x /usr/sbin/sshd && id node'
+            -c 'node --version && ng version | grep -q "Angular CLI" && bash -ic "complete -p ng" && test -x /usr/sbin/sshd && id node'
+          # As bibliotecas do navegador de Playwright: node non ten sudo para instalalas.
+          docker run --rm --entrypoint sh "daw-angular-check:${{ matrix.arch }}" -ec '
+            for lib in libnss3.so libgbm.so.1 libasound.so.2 libatk-bridge-2.0.so.0 libcups.so.2 libxkbcommon.so.0; do
+              ldconfig -p | grep "$lib "
+            done
+          '
 
       - id: push
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
