@@ -2,7 +2,7 @@
     // Aula: abre VS Code DENTRO do backend (Dev Containers), no código web (~/html).
     // A contorna está en ~/.daw: reutiliza o seu compose.yaml e o override da aula, e engade
     // os axustes de compose.devcontainer.yaml.
-    "name": "DAW Dev PHP",
+    "name": "DAW PHP",
     "dockerComposeFile": ["../../.daw/compose.yaml", "../../.daw/compose.override.yaml", "compose.devcontainer.yaml"],
     "service": "backend",
     "runServices": ["backend"],

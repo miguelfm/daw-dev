@@ -1,7 +1,7 @@
 {
     // Angular (DWCC): abre VS Code DENTRO do contedor frontend, no cartafol dos proxectos.
     // Entra por Docker, como o Dev Container de PHP: sen SSH, chaves nin porto 2222.
-    "name": "DAW Dev Angular",
+    "name": "DAW Angular",
     "dockerComposeFile": ["../../compose.yaml", "compose.devcontainer.yaml"],
     "service": "frontend",
     // Ao pechar a xanela, VS Code para só estes servizos: PHP e MariaDB seguen en marcha.

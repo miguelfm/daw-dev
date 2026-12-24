@@ -29,7 +29,7 @@ A orde arranca o contedor e abre nel os teus proxectos. A primeira vez tarda
 máis, porque obtén a imaxe do contedor (desde o paquete da aula ou desde GitHub
 na casa) e VS Code instala nel os seus compoñentes e a extensión de Angular.
 Cando remata, a esquina inferior esquerda indica
-`Dev Container: DAW Dev Angular`.
+`Dev Container: DAW Angular`.
 
 Abre un terminal (**Terminal → New Terminal**). É o do contedor, co usuario
 `node`.
